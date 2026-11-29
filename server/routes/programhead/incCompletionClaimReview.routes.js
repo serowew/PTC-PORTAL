@@ -4,6 +4,7 @@ import {
   readModernIncSource,
   reviewModernIncClaim,
 } from "../../services/gradebookModernIncSource.service.js";
+import { readVerifiedOfficialSheetAudit } from "../../services/gradebookOfficialSheetAudit.service.js";
 const router = express.Router();
 const QA_DB = "databaseforptc1_admission_test";
 const QA_OFFERING_ID = 131;
@@ -76,7 +77,7 @@ async function assertQaDatabase(connection) {
 }
 
 // Verified INC Sheet Deadline
-async function readVerifiedIncSheetDeadline(connection, sheet) {
+async function readVerifiedIncSheetDeadline(connection, sheet, lock = false) {
   const verifiedFieldsPresent = Boolean(
     sheet &&
     ["IN_PROGRESS", "FINALIZED"].includes(sheet.sheet_status) &&
@@ -95,37 +96,8 @@ async function readVerifiedIncSheetDeadline(connection, sheet) {
     };
   }
 
-  const [events] = await connection.execute(
-    `SELECT event_type, previous_record_version, record_version_after,
-            DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS original_date,
-            official_submission_reference, performed_by_user_id
-       FROM gradebook_official_sheet_submission_events
-      WHERE sheet_id = ?
-      ORDER BY record_version_after, event_id`,
-    [String(sheet.sheet_id)],
-  );
-
-  const recorded = events[0];
-  const verified = events[1];
-
-  const auditValid =
-    events.length === 2 &&
-    recorded.event_type === "RECORDED" &&
-    recorded.previous_record_version == null &&
-    Number(recorded.record_version_after) === 1 &&
-    Number(recorded.performed_by_user_id) > 0 &&
-    verified.event_type === "VERIFIED" &&
-    Number(verified.previous_record_version) === 1 &&
-    Number(verified.record_version_after) === 2 &&
-    Number(verified.performed_by_user_id) ===
-      Number(sheet.official_date_verified_by_user_id) &&
-    events.every(
-      (event) =>
-        event.original_date === sheet.original_official_submitted_on &&
-        event.official_submission_reference ===
-          sheet.official_submission_reference,
-    );
-
+  const { verifiedAuditValid: auditValid } =
+    await readVerifiedOfficialSheetAudit(connection, sheet, { lock });
   return {
     deadline: auditValid ? sheet.inc_completion_deadline_on : null,
     verifiedFieldsPresent: true,
@@ -1288,6 +1260,7 @@ async function processDecision(req, res, decision) {
     const sheetVerification = await readVerifiedIncSheetDeadline(
       connection,
       sheet,
+      true,
     );
 
     const deadline = sheetVerification.deadline;

@@ -15,7 +15,11 @@ import documentRequestsRoutes from "./documentRequests.js";
 import gradeChangeRequestRoutes from "./gradeChangeRequests.js";
 import financeHistoryRoutes from "./financehistory.js";
 import academicYearsRoutes from "./academicYears.js";
-import { readOfficialSheetAudit } from "../../services/gradebookOfficialSheetAudit.service.js";
+import {
+  readOfficialSheetAudit,
+  readVerifiedOfficialSheetAudit,
+} from "../../services/gradebookOfficialSheetAudit.service.js";
+import { registerOfficialSheetReopenRoutes } from "../officialSheetReopen.routes.js";
 import incCompletionConversionReadinessRouter from "./incCompletionConversionReadiness.routes.js";
 import { assertQaGradingDatabase } from "../../services/gradebookQaWriteGuard.service.js";
 import { validateOfficialSheetSpecialEvidence } from "../../services/gradebookOfficialSheetSpecialEvidence.service.js";
@@ -2049,6 +2053,28 @@ ${lock ? "FOR UPDATE" : ""}`,
   };
 }
 
+registerOfficialSheetReopenRoutes(
+  router,
+  "Registrar",
+  async (connection, req, offeringId, lock) => {
+    const userId = await officialSheetRegistrar(connection, req);
+
+    const scope = await officialSheetScope(connection, offeringId, lock);
+
+    if (scope.offeringStatus === "Cancelled") {
+      officialSheetFail(
+        "REOPEN_OFFERING_CANCELLED",
+        "Cancelled offerings cannot be reopened.",
+      );
+    }
+
+    return {
+      configId: scope.configId,
+      userId,
+    };
+  },
+);
+
 // List initialized gradebooks for original sheet-date recording.
 router.get("/gradebook/official-sheets", async (req, res) => {
   try {
@@ -3477,10 +3503,17 @@ router.post(
       }
 
       const [sheets] = await connection.execute(
-        `SELECT sheet_id, sheet_status, record_version, original_official_submitted_on,
-              official_submission_reference, official_date_verified_by_user_id,
-              official_date_verified_at, finalized_by_user_id, finalized_at
-         FROM gradebook_official_sheets WHERE config_id = ? FOR UPDATE`,
+        `SELECT sheet_id, sheet_status, record_version,
+          DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d')
+            AS original_official_submitted_on,
+          official_submission_reference,
+          official_date_verified_by_user_id,
+          official_date_verified_at,
+          finalized_by_user_id,
+          finalized_at
+     FROM gradebook_official_sheets
+    WHERE config_id = ?
+    FOR UPDATE`,
         [configId],
       );
       if (
@@ -3498,25 +3531,16 @@ router.post(
           "A finalized, Registrar-verified original official grading sheet is required before amendment.",
         );
       }
-      const sheet = sheets[0];
-      const [sheetEvents] = await connection.execute(
-        `SELECT event_type, original_official_submitted_on, official_submission_reference,
-              performed_by_user_id, record_version_after
-         FROM gradebook_official_sheet_submission_events WHERE sheet_id = ?
-         ORDER BY record_version_after FOR UPDATE`,
-        [String(sheet.sheet_id)],
+      const { verifiedAuditValid } = await readVerifiedOfficialSheetAudit(
+        connection,
+        sheet,
+        {
+          lock: true,
+          requireFinalized: true,
+        },
       );
-      if (
-        sheetEvents[0]?.event_type !== "RECORDED" ||
-        !sheetEvents.some(
-          (event) =>
-            event.event_type === "VERIFIED" &&
-            String(event.official_submission_reference) ===
-              String(sheet.official_submission_reference) &&
-            Number(event.performed_by_user_id) ===
-              Number(sheet.official_date_verified_by_user_id),
-        )
-      ) {
+
+      if (!verifiedAuditValid) {
         regCorrFail(
           "CORRECTION_SHEET_AUDIT_MISSING",
           "Official grading-sheet date verification audit is incomplete.",
@@ -3897,44 +3921,21 @@ router.get(
               "Registrar must verify the genuine original submission date and reference.",
           });
         }
-        const [events] = await db.execute(
-          `SELECT event_type, previous_record_version, record_version_after,
-                  DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS original_date,
-                  official_submission_reference, performed_by_user_id
-             FROM gradebook_official_sheet_submission_events
-            WHERE sheet_id = ? ORDER BY record_version_after, event_id`,
-          [String(sheet.sheet_id)],
-        );
-        const first = events.find((event) => event.event_type === "RECORDED");
-        const verified = events.find(
-          (event) => event.event_type === "VERIFIED",
-        );
+        const { audit, verifiedAuditValid } =
+          await readVerifiedOfficialSheetAudit(db, sheet);
 
-        // Verify the original date was approved by a Program Head.
+        // Confirm the original date was verified by a Program Head.
         const [[verifier]] = await db.execute(
           `SELECT r.role_name
-             FROM users u
-             JOIN roles r ON r.role_id = u.role_id
-            WHERE u.user_id = ?`,
+     FROM users u
+     JOIN roles r ON r.role_id = u.role_id
+    WHERE u.user_id = ?`,
           [sheet.official_date_verified_by_user_id],
         );
 
         const validAudit =
-          events.length === 2 &&
-          first?.previous_record_version == null &&
-          Number(first?.record_version_after) === 1 &&
-          Number(verified?.previous_record_version) === 1 &&
-          Number(verified?.record_version_after) === 2 &&
-          Number(first.performed_by_user_id) > 0 &&
-          Number(verified?.performed_by_user_id) ===
-            Number(sheet.official_date_verified_by_user_id) &&
-          first?.original_date === sheet.original_official_submitted_on &&
-          verified?.original_date === sheet.original_official_submitted_on &&
-          first?.official_submission_reference ===
-            sheet.official_submission_reference &&
-          verified?.official_submission_reference ===
-            sheet.official_submission_reference &&
-          Number(sheet.record_version) === 2 &&
+          verifiedAuditValid &&
+          audit.state === "VERIFIED" &&
           verifier?.role_name === "Program Head";
         if (!validAudit) {
           blockers.push({

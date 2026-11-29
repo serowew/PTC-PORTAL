@@ -180,3 +180,115 @@ export function inspectOfficialSheetAudit(sheet, events, requests = []) {
     verified,
   };
 }
+export async function readOfficialSheetAudit(
+  connection,
+  sheetId,
+  lock = false,
+) {
+  if (!/^[1-9]\d*$/.test(String(sheetId))) {
+    throw new Error("Invalid official sheet ID.");
+  }
+
+  const suffix = lock ? " FOR UPDATE" : "";
+  const params = [String(sheetId)];
+
+  const [sheets] = await connection.execute(
+    `SELECT CAST(sheet_id AS CHAR) AS sheet_id,
+            config_id, sheet_status, record_version,
+            DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS original_date,
+            official_submission_reference,
+            official_date_verified_by_user_id,
+            official_date_verified_at,
+            finalized_roster_count,
+            finalized_by_user_id, finalized_at,
+            finalization_remarks
+       FROM gradebook_official_sheets
+      WHERE sheet_id = ?${suffix}`,
+    params,
+  );
+
+  if (sheets.length !== 1) {
+    throw new Error("Expected exactly one official grading sheet.");
+  }
+
+  const sheet = sheets[0];
+
+  const [events] = await connection.execute(
+    `SELECT CAST(event_id AS CHAR) AS event_id,
+            CAST(sheet_id AS CHAR) AS sheet_id,
+            event_type, previous_record_version,
+            record_version_after,
+            DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS original_date,
+            official_submission_reference,
+            performed_by_user_id, event_at
+       FROM gradebook_official_sheet_submission_events
+      WHERE sheet_id = ?
+      ORDER BY record_version_after, event_id${suffix}`,
+    params,
+  );
+
+  const [requests] = await connection.execute(
+    `SELECT CAST(reopen_request_id AS CHAR) AS reopen_request_id,
+            CAST(sheet_id AS CHAR) AS sheet_id,
+            CAST(recording_event_id AS CHAR) AS recording_event_id,
+            expected_sheet_version, request_status,
+            request_reason, requested_by_user_id, requested_at,
+            decision_reason, reviewed_by_user_id, reviewed_at,
+            CAST(reopened_event_id AS CHAR) AS reopened_event_id,
+            record_version
+       FROM gradebook_official_sheet_reopen_requests
+      WHERE sheet_id = ?
+      ORDER BY reopen_request_id${suffix}`,
+    params,
+  );
+
+  return {
+    sheet,
+    events,
+    requests,
+    audit: inspectOfficialSheetAudit(sheet, events, requests),
+  };
+}
+
+export async function readVerifiedOfficialSheetAudit(
+  connection,
+  source,
+  { lock = false, requireFinalized = false } = {},
+) {
+  const result = await readOfficialSheetAudit(
+    connection,
+    source.sheet_id,
+    lock,
+  );
+
+  const { sheet, requests, audit } = result;
+
+  const originalDate =
+    source.original_date ??
+    source.original_on ??
+    source.original_official_submitted_on;
+
+  const verifiedAuditValid =
+    audit.valid &&
+    (requireFinalized
+      ? audit.state === "FINALIZED"
+      : ["VERIFIED", "FINALIZED"].includes(audit.state)) &&
+    !requests.some((r) => r.request_status === "PENDING") &&
+    Boolean(originalDate) &&
+    sheet.original_date === originalDate &&
+    sheet.official_submission_reference ===
+      source.official_submission_reference &&
+    String(sheet.official_date_verified_by_user_id) ===
+      String(source.official_date_verified_by_user_id) &&
+    (source.record_version == null ||
+      Number(sheet.record_version) === Number(source.record_version)) &&
+    (source.sheet_status == null ||
+      sheet.sheet_status === source.sheet_status) &&
+    (source.config_id == null ||
+      String(sheet.config_id) === String(source.config_id));
+
+  return {
+    ...result,
+    verifiedAuditValid,
+  };
+}

@@ -23,6 +23,7 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import CombinedSubmissionPeriods from "./CombinedSubmissionPeriods";
+import OfficialSheetReopening from "../../../components/Sheetsform/OfficialSheetReopening";
 import { api } from "../../../services/api";
 import "../../../styles/PendingGrades.css";
 
@@ -616,6 +617,11 @@ function OfficialSheetFinalization({
   const [remarks, setRemarks] = useState("");
   const [finalizing, setFinalizing] = useState(false);
   const [verifyingOriginalDate, setVerifyingOriginalDate] = useState(false);
+  const [reopenBusy, setReopenBusy] = useState(false);
+
+  const [pendingReopenOfferingId, setPendingReopenOfferingId] = useState<
+    number | null
+  >(null);
 
   const [feedback, setFeedback] = useState<ActionNotice | null>(null);
 
@@ -751,6 +757,8 @@ function OfficialSheetFinalization({
   }, [offeringId, navigate, refreshKey, localReload]);
 
   const canVerifyOriginalDate =
+    !reopenBusy &&
+    pendingReopenOfferingId !== offeringId &&
     !verifyingOriginalDate &&
     !finalizing &&
     !listLoading &&
@@ -872,6 +880,8 @@ function OfficialSheetFinalization({
   };
 
   const canFinalize =
+    !reopenBusy &&
+    pendingReopenOfferingId !== offeringId &&
     !verifyingOriginalDate &&
     !finalizing &&
     !listLoading &&
@@ -1039,7 +1049,7 @@ function OfficialSheetFinalization({
 
               <select
                 value={offeringId ?? ""}
-                disabled={finalizing}
+                disabled={finalizing || verifyingOriginalDate || reopenBusy}
                 onChange={(event) => {
                   setSelectedId(Number(event.target.value));
                   setRemarks("");
@@ -1102,6 +1112,22 @@ function OfficialSheetFinalization({
                 submission date and its source reference. The Program Head
                 cannot create or edit this date here.
               </p>
+            )}
+
+            {selected.sheet_id && (
+              <OfficialSheetReopening
+                key={selected.offering_id}
+                role="program-head"
+                offeringId={selected.offering_id}
+                refreshKey={`${refreshKey}:${localReload}`}
+                disabled={listLoading || finalizing || verifyingOriginalDate}
+                onBusyChange={setReopenBusy}
+                onPendingChange={setPendingReopenOfferingId}
+                onChanged={() => {
+                  setSelectedId(selected.offering_id);
+                  setLocalReload((n) => n + 1);
+                }}
+              />
             )}
 
             {selected.sheet_status === "IN_PROGRESS" &&

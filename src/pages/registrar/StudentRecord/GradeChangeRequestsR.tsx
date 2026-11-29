@@ -21,6 +21,7 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import OfficialSheetReopening from "../../../components/Sheetsform/OfficialSheetReopening";
 import "../../../styles/GradeChangeRequestsR.css";
 
 const API_BASE_URL = apiUrl("/api/registrar/grade-change-requests");
@@ -387,6 +388,7 @@ function OriginalOfficialSheetRecorder() {
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [reopenBusy, setReopenBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [listError, setListError] = useState("");
 
@@ -579,6 +581,7 @@ function OriginalOfficialSheetRecorder() {
   const canRecord =
     !loading &&
     !busy &&
+    !reopenBusy &&
     selected?.can_record_original_date === true &&
     rosterReady &&
     validDate &&
@@ -748,7 +751,7 @@ function OriginalOfficialSheetRecorder() {
 
           <select
             value={selected?.offering_id ?? ""}
-            disabled={busy || loading || offerings.length === 0}
+            disabled={busy || reopenBusy || loading || offerings.length === 0}
             onChange={(event) => {
               setReadiness(null);
               setReadinessError("");
@@ -889,6 +892,23 @@ function OriginalOfficialSheetRecorder() {
           </p>
         ) : null}
       </form>
+
+      {selected && selected.sheet_id && (
+        <div className="registrar-grade-change-sheet-form">
+          <OfficialSheetReopening
+            key={selected.offering_id}
+            role="registrar"
+            offeringId={selected.offering_id}
+            refreshKey={reloadKey}
+            disabled={busy || loading}
+            onBusyChange={setReopenBusy}
+            onChanged={() => {
+              setSelectedId(selected.offering_id);
+              setReloadKey((n) => n + 1);
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 }

@@ -13,7 +13,11 @@ import { assertQaGradingDatabase } from "../../services/gradebookQaWriteGuard.se
 import { assertCombinedApprovalWriteAllowed } from "../../services/gradebookCombinedApprovalWriteGuard.service.js";
 import { approveModernIncCompletion } from "../../services/gradebookModernIncSource.service.js";
 import { calculateGradePreview } from "../gradebookRoster.routes.js";
-import { readOfficialSheetAudit } from "../../services/gradebookOfficialSheetAudit.service.js";
+import {
+  readOfficialSheetAudit,
+  readVerifiedOfficialSheetAudit,
+} from "../../services/gradebookOfficialSheetAudit.service.js";
+import { registerOfficialSheetReopenRoutes } from "../officialSheetReopen.routes.js";
 import { assertModernIncWriteAllowed } from "../../services/gradebookModernIncWriteGuard.service.js";
 import { assertSpecialOutcomeReturnWriteAllowed } from "../../services/gradebookSpecialReturnWriteGuard.service.js";
 import { assertCurrentNumericApprovalEvidence } from "../../services/gradebookNumericApprovalEvidence.service.js";
@@ -3350,29 +3354,13 @@ router.post(
       }
 
       // Verify the signed source trail, rather than trusting the current status alone.
-      const [sheetEvents] = await connection.execute(
-        `SELECT event_type, record_version_after,
-                DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS original_on,
-                official_submission_reference, performed_by_user_id
-           FROM gradebook_official_sheet_submission_events
-          WHERE sheet_id = ? ORDER BY record_version_after`,
-        [String(sheet.sheet_id)],
+      const { verifiedAuditValid } = await readVerifiedOfficialSheetAudit(
+        connection,
+        sheet,
+        { lock: true },
       );
-      if (
-        sheetEvents.length !== 2 ||
-        sheetEvents[0].event_type !== "RECORDED" ||
-        sheetEvents[1].event_type !== "VERIFIED" ||
-        Number(sheetEvents[0].record_version_after) !== 1 ||
-        Number(sheetEvents[1].record_version_after) !== 2 ||
-        sheetEvents.some(
-          (event) =>
-            event.original_on !== sheet.original_on ||
-            event.official_submission_reference !==
-              sheet.official_submission_reference,
-        ) ||
-        Number(sheetEvents[1].performed_by_user_id) !==
-          Number(sheet.official_date_verified_by_user_id)
-      ) {
+
+      if (!verifiedAuditValid) {
         termReviewFail(
           "INC_TERM_REVIEW_SHEET_AUDIT_MISMATCH",
           "Official-sheet evidence is inconsistent with its audit history.",
@@ -5353,6 +5341,18 @@ async function phSheetAudit(connection, sheet, lock = false) {
     hasPendingReopen: requests.some((r) => r.request_status === "PENDING"),
   };
 }
+registerOfficialSheetReopenRoutes(
+  router,
+  "Program Head",
+  async (connection, req, offeringId, lock) => {
+    const scope = await phSheetScope(connection, req, offeringId, lock);
+
+    return {
+      configId: scope.config_id,
+      userId: scope.userId,
+    };
+  },
+);
 // PH verification is separate from Registrar's record-submission action.
 // POST /api/program-head/gradebook/official-sheets/:offeringId/verify-submission
 router.post(

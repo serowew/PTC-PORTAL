@@ -10,6 +10,7 @@ import {
 } from "../services/gradebookModernIncSource.service.js";
 import { submitModernScoreCorrection } from "../services/gradebookModernScoreCorrections.service.js";
 import { assertQaGradingDatabase } from "../services/gradebookQaWriteGuard.service.js";
+import { readVerifiedOfficialSheetAudit } from "../services/gradebookOfficialSheetAudit.service.js";
 import { assertCombinedSemesterSubmissionWriteAllowed } from "../services/gradebookSemesterSubmissionWriteGuard.service.js";
 
 const router = express.Router();
@@ -1239,29 +1240,12 @@ async function assertIncCompletionPreviewScope(connection, ids) {
       "A Registrar-verified original grading-sheet submission date is required.",
     );
   }
-  const [sheetEvents] = await connection.execute(
-    `SELECT event_type, performed_by_user_id,
-            DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS official_date,
-            official_submission_reference, record_version_after
-       FROM gradebook_official_sheet_submission_events
-      WHERE sheet_id = ? ORDER BY record_version_after`,
-    [String(sheet.sheet_id)],
+  const { verifiedAuditValid } = await readVerifiedOfficialSheetAudit(
+    connection,
+    sheet,
   );
-  if (
-    sheetEvents.length !== 2 ||
-    sheetEvents[0].event_type !== "RECORDED" ||
-    Number(sheetEvents[0].record_version_after) !== 1 ||
-    sheetEvents[1].event_type !== "VERIFIED" ||
-    Number(sheetEvents[1].record_version_after) !== 2 ||
-    sheetEvents.some(
-      (event) =>
-        event.official_date !== sheet.original_date ||
-        event.official_submission_reference !==
-          sheet.official_submission_reference,
-    ) ||
-    Number(sheetEvents[1].performed_by_user_id) !==
-      Number(sheet.official_date_verified_by_user_id)
-  ) {
+
+  if (!verifiedAuditValid) {
     previewFail(
       "INC_PREVIEW_SHEET_AUDIT_INVALID",
       "Original sheet verification does not match its audit events.",

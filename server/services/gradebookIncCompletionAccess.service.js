@@ -1,5 +1,6 @@
 const TEST_DATABASE = "databaseforptc1_admission_test";
 const TEST_OFFERING_ID = 131;
+import { readVerifiedOfficialSheetAudit } from "./gradebookOfficialSheetAudit.service.js";
 
 function fail(code, message, status = 409) {
   const error = new Error(message);
@@ -109,27 +110,13 @@ async function requireVerifiedIncFinalTermScoreEntry(
     );
   }
   const sheet = sheets[0];
-  const [sheetEvents] = await connection.execute(
-    `SELECT event_type, performed_by_user_id,
-            DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS official_date,
-            official_submission_reference
-       FROM gradebook_official_sheet_submission_events
-      WHERE sheet_id = ? ORDER BY record_version_after`,
-    [String(sheet.sheet_id)],
+  const { verifiedAuditValid } = await readVerifiedOfficialSheetAudit(
+    connection,
+    sheet,
+    { lock: true },
   );
-  const originalDate = sheet.original_date;
-  if (
-    sheetEvents[0]?.event_type !== "RECORDED" ||
-    !sheetEvents.some(
-      (event) =>
-        event.event_type === "VERIFIED" &&
-        event.official_date === originalDate &&
-        event.official_submission_reference ===
-          sheet.official_submission_reference &&
-        Number(event.performed_by_user_id) ===
-          Number(sheet.official_date_verified_by_user_id),
-    )
-  ) {
+
+  if (!verifiedAuditValid) {
     fail(
       "INC_SCORE_SHEET_AUDIT_INVALID",
       "The official-sheet date verification audit is missing or inconsistent.",

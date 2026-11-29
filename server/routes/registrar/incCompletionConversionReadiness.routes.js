@@ -6,6 +6,7 @@ import { inspectModernIncExpiryReadiness } from "../../services/gradebookModernI
 import { processModernIncExpiry } from "../../services/gradebookModernIncExpiryProcess.service.js";
 import { processModernScoreCorrection } from "../../services/gradebookModernScoreCorrections.service.js";
 import { assertQaGradingDatabase } from "../../services/gradebookQaWriteGuard.service.js";
+import { readVerifiedOfficialSheetAudit } from "../../services/gradebookOfficialSheetAudit.service.js";
 const router = express.Router();
 const QA_DATABASE = "databaseforptc1_admission_test";
 const QA_OFFERING_ID = 131;
@@ -347,42 +348,18 @@ router.get("/grades/:gradeId/readiness", async (req, res) => {
           "Registrar must verify the original grading-sheet date and supporting reference.",
         );
       }
-      const [events] = await connection.execute(
-        `SELECT event_id, event_type, previous_record_version, record_version_after,
-                DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS original_official_submitted_on,
-                official_submission_reference, performed_by_user_id
-           FROM gradebook_official_sheet_submission_events
-          WHERE sheet_id = ? ORDER BY record_version_after, event_id`,
-        [String(sheet.sheet_id)],
-      );
-      const first = events[0] ?? null;
-      const last = events.at(-1) ?? null;
-      const verifiedEvents = events.filter(
-        (event) => event.event_type === "VERIFIED",
-      );
+      const { events, audit, verifiedAuditValid } =
+        await readVerifiedOfficialSheetAudit(connection, sheet);
+
       sheetAudit = {
         total_events: events.length,
-        first_event: first?.event_type ?? null,
-        last_event: last?.event_type ?? null,
+        first_event: events[0]?.event_type ?? null,
+        last_event: events.at(-1)?.event_type ?? null,
         record_version: Number(sheet.record_version),
-        verified_event_present: verifiedEvents.length > 0,
+        verified_event_present: verifiedAuditValid && audit.verified != null,
       };
-      if (
-        !first ||
-        first.event_type !== "RECORDED" ||
-        !last ||
-        Number(last.record_version_after) !== Number(sheet.record_version) ||
-        !verifiedEvents.length ||
-        !verifiedEvents.some(
-          (event) =>
-            Number(event.performed_by_user_id) ===
-              Number(sheet.official_date_verified_by_user_id) &&
-            event.original_official_submitted_on ===
-              sheet.original_official_submitted_on &&
-            String(event.official_submission_reference ?? "") ===
-              String(sheet.official_submission_reference ?? ""),
-        )
-      ) {
+
+      if (!verifiedAuditValid) {
         block(
           "INC_CONVERSION_SHEET_AUDIT_INCONSISTENT",
           "The official sheet verification does not match its preserved audit events.",
@@ -910,30 +887,16 @@ router.post("/grades/:gradeId/process", async (req, res) => {
         "Finalized official sheet, verified date and matching version are required.",
       );
     }
-    const [sheetEvents] = await connection.execute(
-      `SELECT event_type, original_official_submitted_on,
-              DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS official_date,
-              official_submission_reference, performed_by_user_id, record_version_after
-         FROM gradebook_official_sheet_submission_events WHERE sheet_id = ?
-        ORDER BY record_version_after FOR UPDATE`,
-      [String(sheet.sheet_id)],
+    const { verifiedAuditValid } = await readVerifiedOfficialSheetAudit(
+      connection,
+      sheet,
+      {
+        lock: true,
+        requireFinalized: true,
+      },
     );
-    const finalSheetEvent = sheetEvents.at(-1);
-    if (
-      sheetEvents[0]?.event_type !== "RECORDED" ||
-      !sheetEvents.some(
-        (ev) =>
-          ev.event_type === "VERIFIED" &&
-          ev.official_date === sheet.original_date &&
-          ev.official_submission_reference ===
-            sheet.official_submission_reference &&
-          Number(ev.performed_by_user_id) ===
-            Number(sheet.official_date_verified_by_user_id),
-      ) ||
-      !finalSheetEvent ||
-      Number(finalSheetEvent.record_version_after) >
-        Number(sheet.record_version)
-    ) {
+
+    if (!verifiedAuditValid) {
       conversionFail(
         "INC_CONVERSION_SHEET_AUDIT_INVALID",
         "Original grading-sheet verification audit is inconsistent.",
@@ -1723,29 +1686,13 @@ router.post("/grades/:gradeId/process-expiry", async (req, res) => {
         "The verified one-year deadline has not passed.",
       );
     }
-    const [sheetEvents] = await connection.execute(
-      `SELECT event_type, record_version_after,
-              DATE_FORMAT(original_official_submitted_on, '%Y-%m-%d') AS original_date,
-              official_submission_reference, performed_by_user_id
-         FROM gradebook_official_sheet_submission_events WHERE sheet_id = ?
-        ORDER BY record_version_after FOR UPDATE`,
-      [sheetId],
-    );
-    if (
-      sheetEvents.length !== 2 ||
-      sheetEvents[0].event_type !== "RECORDED" ||
-      Number(sheetEvents[0].record_version_after) !== 1 ||
-      sheetEvents[1].event_type !== "VERIFIED" ||
-      Number(sheetEvents[1].record_version_after) !== 2 ||
-      sheetEvents.some(
-        (event) =>
-          event.original_date !== sheet.original_date ||
-          event.official_submission_reference !==
-            sheet.official_submission_reference,
-      ) ||
-      Number(sheetEvents[1].performed_by_user_id) !==
-        Number(sheet.official_date_verified_by_user_id)
-    ) {
+    const { verifiedAuditValid: expiryAuditValid } =
+      await readVerifiedOfficialSheetAudit(connection, sheet, {
+        lock: true,
+        requireFinalized: true,
+      });
+
+    if (!expiryAuditValid) {
       requestError(
         409,
         "INC_EXPIRY_SHEET_AUDIT_INVALID",
