@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 
 import type { OfferingTableSubject } from "./components/OfferingTable";
 
@@ -877,25 +879,25 @@ export default function SectionSubjectStatusModal({
               )}
 
               <div className="class-offering-field">
-                <label htmlFor="section-subject-cancellation-reason">
-                  Cancellation Reason
-                </label>
-
-                <textarea
+                <PredefinedMessageField
                   id="section-subject-cancellation-reason"
+                  label="Cancellation Reason"
+                  options={getPredefinedMessages(
+                    "sectionSubjectCancellationReasons",
+                  )}
                   value={reason}
-                  disabled={loading}
-                  placeholder="Explain why this section subject is being cancelled."
-                  onChange={(event) => {
-                    setReason(event.target.value);
-
+                  onChange={(value) => {
+                    setReason(value);
                     clearFeedback();
                   }}
+                  placeholder="Select why this section subject is being cancelled."
+                  rows={3}
+                  disabled={loading}
+                  required
                 />
 
                 <small>
-                  Required. This reason will be sent to the backend with the
-                  cancellation request.
+                  Required for the section subject cancellation audit trail.
                 </small>
               </div>
             </>

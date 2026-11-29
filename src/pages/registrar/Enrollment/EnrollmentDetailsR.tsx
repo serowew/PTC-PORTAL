@@ -5,6 +5,8 @@ import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { api } from "../../../services/api";
 import "../../../styles/EnrollmementDetailsR.css";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 
 const API_BASE_URL = `${api.baseUrl}/api/registrar/enrollments`;
 
@@ -12,27 +14,33 @@ const enrollmentIssueDescriptions: Record<string, string> = {
   SECTION_FULL: "The selected section has reached its capacity.",
   ALL_SECTIONS_FULL: "No available sections have remaining seats.",
   NO_ELIGIBLE_SECTION: "No eligible section is available for this subject.",
-  SECTION_NOT_PREPARED: "The selected section has not been prepared for enrollment.",
+  SECTION_NOT_PREPARED:
+    "The selected section has not been prepared for enrollment.",
   SCHEDULE_CONFLICT: "The selected schedule overlaps another enrolled class.",
   TIME_CONFLICT: "The selected schedule overlaps another enrolled class.",
   CAPACITY_EXCEEDED: "The selected class has reached its capacity.",
-  PREREQUISITE_NOT_MET: "The student has not completed the required prerequisite.",
+  PREREQUISITE_NOT_MET:
+    "The student has not completed the required prerequisite.",
   SUBJECT_NOT_ELIGIBLE: "The student is not eligible for this subject.",
   ENROLLMENT_NOT_PENDING: "This enrollment is no longer pending review.",
   ENROLLMENT_ALREADY_APPROVED: "This enrollment has already been approved.",
   ENROLLMENT_ALREADY_FINALIZED: "This enrollment has already been finalized.",
 };
 
-function readableEnrollmentIssue(message?: string | null, code?: string | null): string {
+function readableEnrollmentIssue(
+  message?: string | null,
+  code?: string | null,
+): string {
   const description = (message || "").trim();
   if (description && !/^[A-Z][A-Z0-9_]+$/.test(description)) {
     return description;
   }
   const identifier = (code || description).trim();
-  return enrollmentIssueDescriptions[identifier] ||
-    "This item requires Registrar review before enrollment can proceed.";
+  return (
+    enrollmentIssueDescriptions[identifier] ||
+    "This item requires Registrar review before enrollment can proceed."
+  );
 }
-
 
 // =====================================================
 // TYPES
@@ -1329,9 +1337,7 @@ export default function EnrollmentDetailsR() {
   // APPROVAL
   // =====================================================
 
-  const [approvalRemarks, setApprovalRemarks] = useState(
-    "Registrar verified enrollment subjects, offerings, academic eligibility, enrollment types, irregular placement, schedule, and capacity.",
-  );
+  const [approvalRemarks, setApprovalRemarks] = useState("");
 
   const [approvalLoading, setApprovalLoading] = useState(false);
 
@@ -3885,6 +3891,13 @@ export default function EnrollmentDetailsR() {
     if (rejectionLoading) {
       return;
     }
+    if (approvalRemarks.trim().length > 255) {
+      setActionError("Approval remarks must not exceed 255 characters.");
+
+      setActionErrorDetails(null);
+
+      return;
+    }
 
     try {
       setApprovalLoading(true);
@@ -5002,7 +5015,9 @@ export default function EnrollmentDetailsR() {
                 <div className="detail-item">
                   <span>Validation Status</span>
 
-                  <strong>{validation.valid ? "Passed" : "Needs attention"}</strong>
+                  <strong>
+                    {validation.valid ? "Passed" : "Needs attention"}
+                  </strong>
                 </div>
 
                 <div className="detail-item">
@@ -5276,7 +5291,12 @@ export default function EnrollmentDetailsR() {
                               {validationSubject.errors.length > 0 && (
                                 <small>
                                   {validationSubject.errors
-                                    .map((item) => readableEnrollmentIssue(item.message, item.code))
+                                    .map((item) =>
+                                      readableEnrollmentIssue(
+                                        item.message,
+                                        item.code,
+                                      ),
+                                    )
                                     .filter(Boolean)
                                     .join(" • ")}
                                 </small>
@@ -5478,21 +5498,18 @@ export default function EnrollmentDetailsR() {
                       </div>
 
                       <div className="detail-item add-subject-reason-field">
-                        <span>Reason</span>
-
-                        <textarea
+                        <PredefinedMessageField
+                          label="Add Subject Reason"
+                          options={getPredefinedMessages(
+                            "enrollmentAddSubjectReasons",
+                          )}
                           value={addSubjectReason}
-                          disabled={addSubjectLoading}
+                          onChange={setAddSubjectReason}
+                          placeholder="Select why the subject is being added."
                           maxLength={500}
-                          onChange={(event) =>
-                            setAddSubjectReason(event.target.value)
-                          }
+                          rows={3}
+                          disabled={addSubjectLoading}
                         />
-
-                        <small>
-                          {addSubjectReason.length}
-                          /500 characters
-                        </small>
                       </div>
                     </div>
 
@@ -5929,25 +5946,23 @@ export default function EnrollmentDetailsR() {
                       </div>
                     )}
 
-                    <label className="assignment-reason-field">
-                      <span>Assignment Reason</span>
-
-                      <textarea
+                    <div className="assignment-reason-field">
+                      <PredefinedMessageField
+                        label="Assignment Reason"
+                        options={getPredefinedMessages(
+                          "enrollmentBulkAssignmentReasons",
+                        )}
                         value={bulkSectionReason}
-                        disabled={bulkSectionLoading}
-                        rows={3}
+                        onChange={(value) => {
+                          setBulkSectionReason(value);
+                          setBulkSectionError("");
+                        }}
+                        placeholder="Select a Regular section placement reason."
                         maxLength={255}
-                        placeholder="Reason for Regular subject placement"
-                        onChange={(event) =>
-                          setBulkSectionReason(event.target.value)
-                        }
+                        rows={3}
+                        disabled={bulkSectionLoading}
                       />
-
-                      <small>
-                        {bulkSectionReason.length}
-                        /255 characters
-                      </small>
-                    </label>
+                    </div>
                   </>
                 )}
               </div>
@@ -6741,25 +6756,24 @@ export default function EnrollmentDetailsR() {
                       </div>
                     )}
 
-                    <label className="assignment-reason-field">
-                      <span>Replacement Reason</span>
-
-                      <textarea
+                    <div className="assignment-reason-field">
+                      <PredefinedMessageField
+                        label="Replacement Reason"
+                        options={getPredefinedMessages(
+                          "enrollmentReplacementReasons",
+                        )}
                         value={replacementReason}
-                        disabled={replacementLoading}
-                        rows={3}
+                        onChange={(value) => {
+                          setReplacementReason(value);
+                          setReplacementError("");
+                        }}
+                        placeholder="Select why the enrolled subject must be replaced."
                         maxLength={500}
-                        placeholder="Explain why this enrollment subject is being replaced."
-                        onChange={(event) =>
-                          setReplacementReason(event.target.value)
-                        }
+                        rows={3}
+                        disabled={replacementLoading}
+                        required
                       />
-
-                      <small>
-                        {replacementReason.length}
-                        /500 characters
-                      </small>
-                    </label>
+                    </div>
                   </>
                 )}
               </div>
@@ -6824,30 +6838,30 @@ export default function EnrollmentDetailsR() {
           {enrollment.enrollment_status === "Pending" ? (
             <>
               <div className="remarks-box">
-                <span>Approval Remarks</span>
-
-                <textarea
+                <PredefinedMessageField
+                  label="Approval Remarks (optional)"
+                  options={getPredefinedMessages("enrollmentApprovalRemarks")}
                   value={approvalRemarks}
+                  onChange={setApprovalRemarks}
+                  placeholder="Select an enrollment approval remark."
+                  maxLength={255}
+                  rows={3}
                   disabled={approvalLoading || rejectionLoading}
-                  onChange={(event) => setApprovalRemarks(event.target.value)}
                 />
               </div>
 
               <div className="remarks-box">
-                <span>Rejection Reason</span>
-
-                <textarea
+                <PredefinedMessageField
+                  label="Rejection Reason"
+                  options={getPredefinedMessages("enrollmentRejectionReasons")}
                   value={rejectionRemarks}
+                  onChange={setRejectionRemarks}
+                  placeholder="Select a rejection reason or enter a custom message."
                   maxLength={255}
+                  rows={3}
                   disabled={approvalLoading || rejectionLoading}
-                  placeholder="Required only when rejecting this enrollment."
-                  onChange={(event) => setRejectionRemarks(event.target.value)}
+                  required
                 />
-
-                <small>
-                  {rejectionRemarks.length}
-                  /255 characters
-                </small>
               </div>
 
               <div className="enrollment-details-actions">
@@ -6883,7 +6897,8 @@ export default function EnrollmentDetailsR() {
                     rejectionLoading ||
                     validationLoading ||
                     !validation?.can_approve ||
-                    validation?.requires_registrar_review === true
+                    validation?.requires_registrar_review === true ||
+                    approvalRemarks.trim().length > 255
                   }
                   onClick={() => void approveEnrollment()}
                 >

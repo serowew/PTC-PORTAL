@@ -9,7 +9,8 @@ import {
 
 import { authService } from "../../../services/auth.service";
 import { api } from "../../../services/api";
-
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import "../../../styles/ModernIncClaims.css";
 
 const CLAIMS_API = api.url("/api/program-head/gradebook/inc-completion-claims");
@@ -533,8 +534,10 @@ function ModernIncClaims() {
                 onChange={(event) => {
                   setDecision(event.target.value as ReviewDecision);
 
+                  setRemarks("");
                   setValidatedFingerprint(null);
                   setConfirmedEvidence(false);
+                  setError("");
                 }}
               >
                 <option value="verify">Verify Completion</option>
@@ -571,23 +574,34 @@ function ModernIncClaims() {
               </>
             )}
 
-            <label>
-              Verification Remarks
-              <textarea
-                value={remarks}
-                rows={4}
-                maxLength={2000}
-                placeholder="Document the evidence reviewed and the reason for your decision."
-                onChange={(event) => {
-                  setRemarks(event.target.value);
-                  setValidatedFingerprint(null);
-                }}
-              />
-            </label>
-
-            <small>
-              {remarks.trim().length}/2000 characters · Minimum 15 characters
-            </small>
+            <PredefinedMessageField
+              label={
+                decision === "verify"
+                  ? "Verification Remarks"
+                  : "Rejection Reason"
+              }
+              options={getPredefinedMessages(
+                decision === "verify"
+                  ? "incClaimVerificationRemarks"
+                  : "incClaimRejectionRemarks",
+              )}
+              value={remarks}
+              onChange={(value) => {
+                setRemarks(value);
+                setValidatedFingerprint(null);
+                setError("");
+              }}
+              placeholder={
+                decision === "verify"
+                  ? "Select the appropriate verification remarks."
+                  : "Select a rejection reason or enter a custom reason."
+              }
+              minLength={15}
+              maxLength={2000}
+              rows={3}
+              disabled={busy}
+              required
+            />
 
             <div className="ph-modern-inc-actions">
               <button
@@ -725,14 +739,11 @@ function ModernIncReplacementApprovals() {
 
   const [rows, setRows] = useState<ReplacementRow[]>([]);
 
-  const [selected, setSelected] =
-    useState<ReplacementRow | null>(null);
+  const [selected, setSelected] = useState<ReplacementRow | null>(null);
 
-  const [cursor, setCursor] =
-    useState<string | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
 
-  const [nextCursor, setNextCursor] =
-    useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
 
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -743,11 +754,9 @@ function ModernIncReplacementApprovals() {
   const [remarks, setRemarks] = useState("");
   const [confirmed, setConfirmed] = useState(false);
 
-  const [validated, setValidated] =
-    useState<string | null>(null);
+  const [validated, setValidated] = useState<string | null>(null);
 
-  const [commitUncertain, setCommitUncertain] =
-    useState(false);
+  const [commitUncertain, setCommitUncertain] = useState(false);
 
   const saving = useRef(false);
 
@@ -762,9 +771,7 @@ function ModernIncReplacementApprovals() {
       try {
         const response = await authService.authFetch(
           `${REPLACEMENTS_API}${
-            cursor
-              ? `?after=${encodeURIComponent(cursor)}`
-              : ""
+            cursor ? `?after=${encodeURIComponent(cursor)}` : ""
           }`,
           {
             signal: controller.signal,
@@ -786,15 +793,11 @@ function ModernIncReplacementApprovals() {
           data.success !== true ||
           data.read_only !== true ||
           !Array.isArray(data.submissions) ||
-          (
-            data.next_cursor !== null &&
-            !/^[1-9]\d*$/.test(String(data.next_cursor))
-          )
+          (data.next_cursor !== null &&
+            !/^[1-9]\d*$/.test(String(data.next_cursor)))
         ) {
           throw new Error(
-            data.message ||
-              data.code ||
-              "Unable to load replacement grades.",
+            data.message || data.code || "Unable to load replacement grades.",
           );
         }
 
@@ -854,15 +857,10 @@ function ModernIncReplacementApprovals() {
     text.length >= 20 &&
     text.length <= 1000;
 
-  const canApprove =
-    canValidate && validated === fingerprint;
+  const canApprove = canValidate && validated === fingerprint;
 
   async function approve(dryRun: boolean) {
-    if (
-      !selected ||
-      saving.current ||
-      (dryRun ? !canValidate : !canApprove)
-    ) {
+    if (!selected || saving.current || (dryRun ? !canValidate : !canApprove)) {
       return;
     }
 
@@ -892,8 +890,7 @@ function ModernIncReplacementApprovals() {
           },
 
           body: JSON.stringify({
-            expected_record_version:
-              target.record_version,
+            expected_record_version: target.record_version,
 
             confirm_approval: true,
 
@@ -913,11 +910,7 @@ function ModernIncReplacementApprovals() {
       const result = await response.json();
 
       if (!response.ok || result.success !== true) {
-        throw new Error(
-          result.message ||
-            result.code ||
-            "Approval failed.",
-        );
+        throw new Error(result.message || result.code || "Approval failed.");
       }
 
       if (
@@ -929,16 +922,13 @@ function ModernIncReplacementApprovals() {
         result.claim_id !== target.claim_id ||
         result.original_inc_grade_id !== target.grade_id ||
         result.offering_id !== target.offering_id ||
-        result.enrollment_subject_id !==
-          target.enrollment_subject_id ||
+        result.enrollment_subject_id !== target.enrollment_subject_id ||
         result.submission_status !== "APPROVED" ||
         result.record_version !== 2 ||
         result.audit_event !== "APPROVED" ||
-        (
-          dryRun
-            ? result.audit_event_id !== null
-            : !/^[1-9]\d*$/.test(result.audit_event_id ?? "")
-        ) ||
+        (dryRun
+          ? result.audit_event_id !== null
+          : !/^[1-9]\d*$/.test(result.audit_event_id ?? "")) ||
         result.official_grade_unchanged !== true ||
         result.original_snapshot_unchanged !== true ||
         result.grade_conversion_performed !== false ||
@@ -956,10 +946,7 @@ function ModernIncReplacementApprovals() {
         setValidated(fingerprint);
       } else {
         setRows((current) =>
-          current.filter(
-            (row) =>
-              row.submission_id !== target.submission_id,
-          ),
+          current.filter((row) => row.submission_id !== target.submission_id),
         );
 
         resetReview();
@@ -993,14 +980,11 @@ function ModernIncReplacementApprovals() {
           <h2>INC Replacement Grade Approvals</h2>
 
           <p>
-            Review submitted replacement grades before
-            Registrar conversion.
+            Review submitted replacement grades before Registrar conversion.
           </p>
         </div>
 
-        <span className="ph-modern-inc-count">
-          {rows.length} on this page
-        </span>
+        <span className="ph-modern-inc-count">{rows.length} on this page</span>
       </div>
 
       {error && (
@@ -1049,8 +1033,7 @@ function ModernIncReplacementApprovals() {
                   <td>{row.official_rating}</td>
 
                   <td>
-                    {row.proposed_semester
-                      ?.numeric_equivalent ?? "Unavailable"}
+                    {row.proposed_semester?.numeric_equivalent ?? "Unavailable"}
                   </td>
 
                   <td>
@@ -1142,25 +1125,22 @@ function ModernIncReplacementApprovals() {
             <div>
               <small>Midterm</small>
 
-              <strong>
-                {selected.calculated_midterm?.display ?? "—"}%
-              </strong>
+              <strong>{selected.calculated_midterm?.display ?? "—"}%</strong>
             </div>
 
             <div>
               <small>Final Term</small>
 
-              <strong>
-                {selected.calculated_final_term?.display ?? "—"}%
-              </strong>
+              <strong>{selected.calculated_final_term?.display ?? "—"}%</strong>
             </div>
 
             <div>
               <small>Semester</small>
 
               <strong>
-                {selected.proposed_semester
-                  ?.semester_percentage?.display ?? "—"}%
+                {selected.proposed_semester?.semester_percentage?.display ??
+                  "—"}
+                %
               </strong>
             </div>
 
@@ -1168,8 +1148,7 @@ function ModernIncReplacementApprovals() {
               <small>Numeric Equivalent</small>
 
               <strong>
-                {selected.proposed_semester
-                  ?.numeric_equivalent ?? "—"}
+                {selected.proposed_semester?.numeric_equivalent ?? "—"}
               </strong>
             </div>
           </div>
@@ -1181,16 +1160,13 @@ function ModernIncReplacementApprovals() {
 
             <strong>Verified Completion Date</strong>
 
-            <p>
-              {selected.verified_completed_on ?? "Unavailable"}
-            </p>
+            <p>{selected.verified_completed_on ?? "Unavailable"}</p>
 
             <strong>Completion Scores</strong>
 
             {selected.completion_scores.map((score) => (
               <p key={score.assessment_id}>
-                Assessment #{score.assessment_id}:{" "}
-                {score.earned_score}
+                Assessment #{score.assessment_id}: {score.earned_score}
                 {" · "}
                 {score.claim_audit_verified
                   ? "Audit verified in snapshot"
@@ -1201,35 +1177,33 @@ function ModernIncReplacementApprovals() {
 
           {!selected.can_validate_approval && (
             <p className="ph-modern-inc-error">
-              This submission is not eligible for approval
-              validation.
+              This submission is not eligible for approval validation.
             </p>
           )}
 
           <fieldset
             disabled={
-              busy ||
-              commitUncertain ||
-              !selected.can_validate_approval
+              busy || commitUncertain || !selected.can_validate_approval
             }
           >
-            <label>
-              Review Remarks
-
-              <textarea
-                rows={3}
-                maxLength={1000}
-                value={remarks}
-                onChange={(event) => {
-                  setRemarks(event.target.value);
-                  setValidated(null);
-                }}
-              />
-            </label>
-
-            <small>
-              {text.length}/1000 characters · Minimum 20
-            </small>
+            <PredefinedMessageField
+              label="Replacement Grade Approval Remarks"
+              options={getPredefinedMessages("incReplacementApprovalRemarks")}
+              value={remarks}
+              onChange={(value) => {
+                setRemarks(value);
+                setValidated(null);
+                setError("");
+              }}
+              placeholder="Select an approval remark or enter a custom message."
+              minLength={20}
+              maxLength={1000}
+              rows={3}
+              disabled={
+                busy || commitUncertain || !selected.can_validate_approval
+              }
+              required
+            />
 
             <label className="ph-modern-inc-checkbox">
               <input
@@ -1240,9 +1214,7 @@ function ModernIncReplacementApprovals() {
                   setValidated(null);
                 }}
               />
-
-              I have reviewed the completion evidence and
-              replacement grade.
+              I have reviewed the completion evidence and replacement grade.
             </label>
 
             <div className="ph-modern-inc-actions">
@@ -1263,30 +1235,26 @@ function ModernIncReplacementApprovals() {
               >
                 <CheckCircle2 size={14} />
 
-                {busy
-                  ? "Processing..."
-                  : "Approve Replacement"}
+                {busy ? "Processing..." : "Approve Replacement"}
               </button>
             </div>
           </fieldset>
 
           {canApprove && (
             <p className="ph-modern-inc-success" role="status">
-              Validation passed. You may approve the
-              replacement.
+              Validation passed. You may approve the replacement.
             </p>
           )}
 
           {commitUncertain && (
             <p role="alert">
-              Check the saved submission status before
-              attempting another approval.
+              Check the saved submission status before attempting another
+              approval.
             </p>
           )}
 
           <small>
-            Approval does not convert or publish the official
-            INC grade.
+            Approval does not convert or publish the official INC grade.
           </small>
         </div>
       )}

@@ -1,0 +1,246 @@
+/* Message Field */
+
+.ptc-predefined-message {
+  --pm-accent: #11633e;
+  --pm-text: #24352b;
+  --pm-muted: #64748b;
+  --pm-surface: #ffffff;
+  --pm-hover: #f3f8f5;
+  --pm-border: #cedbd3;
+  --pm-focus: rgba(17, 99, 62, 0.14);
+  --pm-danger: #dc2626;
+  --pm-scale: var(--ptc-font-scale, 1);
+  --pm-density: var(--ptc-compact-scale, 1);
+
+  display: flex;
+  flex-direction: column;
+  gap: calc(7px * var(--pm-density));
+
+  width: 100%;
+  min-width: 0;
+  color: var(--pm-text);
+  font-family: inherit;
+}
+
+.ptc-predefined-message,
+.ptc-predefined-message *,
+.ptc-predefined-message *::before,
+.ptc-predefined-message *::after {
+  box-sizing: border-box;
+}
+
+.ptc-predefined-message .ptc-predefined-message-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  margin: 0;
+  padding: 0;
+
+  color: var(--pm-text);
+  font-size: calc(13px * var(--pm-scale));
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.ptc-predefined-message-required {
+  color: var(--pm-danger);
+}
+
+/* Message Selector */
+
+.ptc-predefined-message-selector {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.ptc-predefined-message .ptc-predefined-message-select,
+.ptc-predefined-message .ptc-predefined-message-textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+
+  margin: 0;
+  padding: calc(10px * var(--pm-density)) calc(12px * var(--pm-density));
+
+  border: 1px solid var(--pm-border);
+  border-radius: 8px;
+
+  background: var(--pm-surface);
+  color: var(--pm-text);
+
+  font-family: inherit;
+  font-size: calc(13px * var(--pm-scale));
+  font-weight: 450;
+  line-height: 1.5;
+
+  outline: none;
+  box-shadow: none;
+
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.ptc-predefined-message .ptc-predefined-message-select {
+  appearance: auto;
+  min-height: calc(40px * var(--pm-density));
+  cursor: pointer;
+}
+
+.ptc-predefined-message-select option {
+  background: var(--pm-surface);
+  color: var(--pm-text);
+}
+
+/* Message Input */
+
+.ptc-predefined-message .ptc-predefined-message-textarea {
+  min-height: calc(85px * var(--pm-density));
+  height: auto;
+  resize: vertical;
+}
+
+.ptc-predefined-message-textarea::placeholder {
+  color: var(--pm-muted);
+  opacity: 1;
+}
+
+.ptc-predefined-message .ptc-predefined-message-select:not(:disabled):hover,
+.ptc-predefined-message
+  .ptc-predefined-message-textarea:not(:disabled):not([readonly]):hover {
+  border-color: var(--pm-accent);
+}
+
+.ptc-predefined-message .ptc-predefined-message-select:focus,
+.ptc-predefined-message .ptc-predefined-message-textarea:focus {
+  border-color: var(--pm-accent);
+  box-shadow: 0 0 0 3px var(--pm-focus);
+}
+
+/* Footer */
+
+.ptc-predefined-message-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  min-height: 22px;
+  width: 100%;
+}
+
+.ptc-predefined-message-count {
+  color: var(--pm-muted);
+  font-size: calc(11px * var(--pm-scale));
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.ptc-predefined-message .ptc-predefined-message-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  margin: 0 0 0 auto;
+  padding: 4px 9px;
+
+  border: 1px solid transparent;
+  border-radius: 6px;
+
+  background: transparent;
+  color: var(--pm-accent);
+
+  font-family: inherit;
+  font-size: calc(11.5px * var(--pm-scale));
+  font-weight: 600;
+  line-height: 1.4;
+
+  cursor: pointer;
+  box-shadow: none;
+
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.ptc-predefined-message .ptc-predefined-message-clear:hover {
+  background: var(--pm-hover);
+  border-color: var(--pm-border);
+}
+
+.ptc-predefined-message .ptc-predefined-message-clear:focus-visible {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: 2px;
+}
+
+/* Disabled and Read-only */
+
+.ptc-predefined-message .ptc-predefined-message-select:disabled,
+.ptc-predefined-message .ptc-predefined-message-textarea:disabled,
+.ptc-predefined-message .ptc-predefined-message-textarea[readonly] {
+  background: var(--pm-hover);
+  color: var(--pm-muted);
+  border-color: var(--pm-border);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.ptc-predefined-message .ptc-predefined-message-select:disabled,
+.ptc-predefined-message .ptc-predefined-message-textarea:disabled {
+  cursor: not-allowed;
+}
+
+.ptc-predefined-message .ptc-predefined-message-textarea[readonly] {
+  cursor: default;
+}
+
+/* Dark Mode */
+
+:is(
+    [data-ptc-sidebar-theme="dark"],
+    [data-theme="dark"],
+    .dark-mode,
+    .theme-dark,
+    html.dark,
+    body.dark
+  )
+  .ptc-predefined-message {
+  --pm-accent: #63d6a0;
+  --pm-text: #e7efec;
+  --pm-muted: #a7b9bc;
+  --pm-surface: #192226;
+  --pm-hover: #20292e;
+  --pm-border: #35464b;
+  --pm-focus: rgba(99, 214, 160, 0.15);
+  --pm-danger: #fca5a5;
+
+  color-scheme: dark;
+}
+
+/* Responsive */
+
+@media (max-width: 600px) {
+  .ptc-predefined-message .ptc-predefined-message-select,
+  .ptc-predefined-message .ptc-predefined-message-textarea {
+    padding: calc(9px * var(--pm-density)) calc(10px * var(--pm-density));
+  }
+
+  .ptc-predefined-message-footer {
+    gap: 5px;
+  }
+}
+
+/* Reduced Motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .ptc-predefined-message .ptc-predefined-message-select,
+  .ptc-predefined-message .ptc-predefined-message-textarea,
+  .ptc-predefined-message .ptc-predefined-message-clear {
+    transition: none;
+  }
+}

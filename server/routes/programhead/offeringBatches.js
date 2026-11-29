@@ -536,16 +536,13 @@ async function handleAutoSchedule(req, res, apply) {
         message: "Batch belongs to another department.",
       });
     }
-
-    const facultyOnlyUpdate = batch.batch_status === "Ready for Registrar";
-
-    if (batch.batch_status !== "Pending Program Head" && !facultyOnlyUpdate) {
+    if (batch.batch_status !== "Pending Program Head") {
       await connection.rollback();
 
       return res.status(409).json({
         success: false,
         message:
-          "Only pending schedules or pre-publication professor assignments can be edited.",
+          "Automatic scheduling is only allowed for batches pending Program Head scheduling.",
       });
     }
 
@@ -834,12 +831,15 @@ router.put("/:batchId/offerings/:offeringId", async (req, res) => {
 
     const batch = batchRows[0];
 
-    if (batch.batch_status !== "Pending Program Head") {
+    const facultyOnlyUpdate = batch.batch_status === "Ready for Registrar";
+
+    if (batch.batch_status !== "Pending Program Head" && !facultyOnlyUpdate) {
       await connection.rollback();
 
       return res.status(409).json({
         success: false,
-        message: "Only batches pending Program Head scheduling can be edited.",
+        message:
+          "Only pending schedules or pre-publication professor assignments can be edited.",
       });
     }
 

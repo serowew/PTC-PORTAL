@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 
 import type { OfferingTableSubject } from "./components/OfferingTable";
 
@@ -1080,22 +1082,20 @@ export default function OfferingStatusModal({
                   </li>
                 </ul>
               </div>
-
               <div className="class-offering-field">
-                <label htmlFor="offering-cancellation-reason">
-                  Cancellation Reason
-                </label>
-
-                <textarea
+                <PredefinedMessageField
                   id="offering-cancellation-reason"
+                  label="Cancellation Reason"
+                  options={getPredefinedMessages("offeringCancellationReasons")}
                   value={reason}
-                  disabled={loading}
-                  placeholder="Explain why this class offering is being permanently cancelled."
-                  onChange={(event) => {
-                    setReason(event.target.value);
-
+                  onChange={(value) => {
+                    setReason(value);
                     clearFeedback();
                   }}
+                  placeholder="Select why this class offering is being cancelled."
+                  rows={3}
+                  disabled={loading}
+                  required
                 />
 
                 <small>Required for the cancellation audit trail.</small>

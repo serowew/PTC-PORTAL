@@ -16,6 +16,8 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import "../../../styles/registrar-document-request.css";
 const REGISTRAR_DOCUMENT_REQUESTS_API = apiUrl(
   "/api/registrar/document-requests",
@@ -294,11 +296,14 @@ export default function DocumentRequest() {
     );
   }, [requests, selectedTicketNumber]);
   const selectRequest = (request: RegistrarDocumentRequest) => {
+    if (actionLoading) return;
+
     setSelectedTicketNumber(request.ticket_number);
-    setRemarks(request.registrar.remarks ?? "");
+    setRemarks("");
     setErrorMessage("");
     setSuccessMessage("");
   };
+
   const handleViewCOR = () => {
     if (!selectedRequest) {
       return;
@@ -393,6 +398,7 @@ export default function DocumentRequest() {
           data.message || "Unable to start Registrar processing.",
         );
       }
+      setRemarks("");
       if (selectedRequest.document_request.document_type === "COR") {
         const enrollmentId = selectedRequest.document_request.enrollment_id;
         navigate(
@@ -420,6 +426,11 @@ export default function DocumentRequest() {
   const handleComplete = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedRequest || actionLoading) {
+      return;
+    }
+    if (remarks.trim().length > 500) {
+      setErrorMessage("Remarks must not exceed 500 characters.");
+
       return;
     }
     if (selectedRequest.payment.payment_status !== "Paid") {
@@ -464,6 +475,7 @@ export default function DocumentRequest() {
       if (!response.ok || !data.success) {
         throw new Error(data.message || "Unable to complete document request.");
       }
+      setRemarks("");
       setSuccessMessage(
         data.message || "Document request completed successfully.",
       );
@@ -738,18 +750,21 @@ export default function DocumentRequest() {
                   <PlayCircle size={21} />
                   <strong>Start Registrar Processing</strong>
                 </div>
-                <label className="registrar-doc-request__field-label">
-                  Registrar Remarks
-                  <textarea
+                <div className="registrar-doc-request__field-label">
+                  <PredefinedMessageField
+                    label="Processing Remarks (optional)"
+                    options={getPredefinedMessages("documentProcessingRemarks")}
                     value={remarks}
-                    onChange={(event) => setRemarks(event.target.value)}
+                    onChange={(value) => {
+                      setRemarks(value);
+                      setErrorMessage("");
+                    }}
+                    placeholder="Select a processing remark or enter a custom message."
                     rows={3}
                     maxLength={500}
-                    placeholder="Optional processing remarks."
                     disabled={actionLoading}
-                    className="registrar-doc-request__input registrar-doc-request__textarea"
                   />
-                </label>
+                </div>
                 <div className="registrar-doc-request__workflow-actions">
                   <ActionButton
                     loading={actionLoading}
@@ -777,18 +792,36 @@ export default function DocumentRequest() {
                   <FileCheck2 size={21} />
                   <strong>Complete Document Request</strong>
                 </div>
-                <label className="registrar-doc-request__field-label">
-                  Completion Remarks
-                  <textarea
+                {selectedRequest.registrar.remarks && (
+                  <div className="registrar-doc-request__previous-remarks">
+                    <strong>Previous Remarks</strong>
+
+                    <p>{selectedRequest.registrar.remarks}</p>
+                  </div>
+                )}
+
+                <div className="registrar-doc-request__field-label">
+                  <PredefinedMessageField
+                    label="Completion Remarks (optional)"
+                    options={getPredefinedMessages(
+                      "documentCompletionRemarks",
+                    ).filter(
+                      (option) =>
+                        selectedRequest.document_request.document_type ===
+                          "COR" || !option.id.startsWith("document-cor-"),
+                    )}
                     value={remarks}
-                    onChange={(event) => setRemarks(event.target.value)}
+                    onChange={(value) => {
+                      setRemarks(value);
+                      setErrorMessage("");
+                    }}
+                    placeholder="Select the appropriate document completion remark."
                     rows={3}
                     maxLength={500}
-                    placeholder="Example: COR prepared and released to student."
                     disabled={actionLoading}
-                    className="registrar-doc-request__input registrar-doc-request__textarea"
                   />
-                </label>
+                </div>
+
                 <div className="registrar-doc-request__workflow-actions registrar-doc-request__workflow-actions--multiple">
                   {selectedRequest.document_request.document_type === "COR" && (
                     <button

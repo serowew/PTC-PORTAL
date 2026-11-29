@@ -20,6 +20,8 @@ import {
 
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import { apiUrl } from "../../../services/api";
 
 import "../../../styles/TransferEvaluationR.css";
@@ -1169,6 +1171,11 @@ export default function TransferEvaluationR() {
   const createEvaluation = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
+    if (createForm.remarks.trim().length > 500) {
+      setCreateError("Evaluation remarks must not exceed 500 characters.");
+      return;
+    }
+
     if (!student || !curriculum) {
       setCreateError("Student and active curriculum information are required.");
 
@@ -1317,6 +1324,13 @@ export default function TransferEvaluationR() {
     event: FormEvent<HTMLFormElement>,
   ) => {
     event.preventDefault();
+
+    if (addSubjectForm.source_remarks.trim().length > 255) {
+      setAddSubjectError(
+        "Previous-school remarks must not exceed 255 characters.",
+      );
+      return;
+    }
 
     if (!selectedEvaluation) {
       setAddSubjectError("Select a transfer evaluation first.");
@@ -2776,19 +2790,26 @@ export default function TransferEvaluationR() {
                     />
                   </div>
 
-                  <div className="registrar-transfer-form-field registrar-transfer-form-wide">
-                    <label>Source Remarks</label>
-
-                    <textarea
-                      rows={3}
+                  <div className="registrar-transfer-form-field registrar-transfer-form-wide registrar-transfer-preset-field">
+                    <PredefinedMessageField
+                      label="Source Remarks (optional)"
+                      options={getPredefinedMessages(
+                        "transferSourceSubjectRemarks",
+                      )}
                       value={addSubjectForm.source_remarks}
-                      onChange={(event) =>
-                        updateAddSubjectField(
-                          "source_remarks",
-                          event.target.value,
-                        )
+                      onChange={(value) =>
+                        updateAddSubjectField("source_remarks", value)
                       }
+                      placeholder="Select or enter the remarks recorded on the transcript."
+                      maxLength={255}
+                      rows={2}
+                      disabled={addSubjectLoading}
                     />
+
+                    <small>
+                      Use only the remarks recorded on the previous-school
+                      transcript. Leave blank if no remarks are provided.
+                    </small>
                   </div>
                 </div>
 
@@ -2940,15 +2961,18 @@ export default function TransferEvaluationR() {
                     </select>
                   </div>
 
-                  <div className="registrar-transfer-form-field registrar-transfer-form-wide">
-                    <label>Remarks</label>
-
-                    <textarea
-                      rows={4}
+                  <div className="registrar-transfer-form-field registrar-transfer-form-wide registrar-transfer-preset-field">
+                    <PredefinedMessageField
+                      label="Evaluation Remarks (optional)"
+                      options={getPredefinedMessages(
+                        "registrarTransferEvaluationRemarks",
+                      )}
                       value={createForm.remarks}
-                      onChange={(event) =>
-                        updateCreateField("remarks", event.target.value)
-                      }
+                      onChange={(value) => updateCreateField("remarks", value)}
+                      placeholder="Select an evaluation remark or enter a custom message."
+                      maxLength={500}
+                      rows={3}
+                      disabled={createLoading}
                     />
                   </div>
                 </div>

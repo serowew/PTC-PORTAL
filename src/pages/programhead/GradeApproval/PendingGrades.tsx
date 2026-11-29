@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -26,6 +26,8 @@ import CombinedSubmissionPeriods from "./CombinedSubmissionPeriods";
 import OfficialSheetReopening from "../../../components/Sheetsform/OfficialSheetReopening";
 import { api } from "../../../services/api";
 import "../../../styles/PendingGrades.css";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 
 const COMBINED_QUEUE_API = api.url(
   "/api/program-head/gradebook/semester-submissions",
@@ -1247,19 +1249,31 @@ function OfficialSheetFinalization({
                     className="program-head-return-field"
                     style={{ padding: 0 }}
                   >
-                    <label htmlFor="official-finalization-remarks">
-                      Finalization remarks (20–1000 characters)
-                    </label>
-
-                    <textarea
+                    <PredefinedMessageField
                       id="official-finalization-remarks"
+                      label="Finalization Remarks"
+                      options={getPredefinedMessages(
+                        "officialSheetFinalizationRemarks",
+                      )}
+                      value={remarks}
+                      onChange={setRemarks}
+                      placeholder="Select a finalization remark or enter a custom message."
+                      minLength={20}
                       maxLength={1000}
                       rows={3}
-                      disabled={finalizing || verifyingOriginalDate}
-                      value={remarks}
-                      onChange={(event) => setRemarks(event.target.value)}
-                      placeholder="Document why the official semester roster is complete and verified"
+                      disabled={
+                        finalizing ||
+                        verifyingOriginalDate ||
+                        reopenBusy ||
+                        pendingReopenOfferingId === offeringId
+                      }
+                      required
                     />
+
+                    <small>
+                      Select a remark that accurately reflects the completed
+                      official sheet review.
+                    </small>
                   </div>
 
                   <button
@@ -1315,6 +1329,14 @@ export default function PendingGrades() {
     string[]
   >([]);
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
+  const numericApprovalDialogRef = useRef<HTMLDialogElement>(null);
+
+  const [numericApprovalTarget, setNumericApprovalTarget] = useState<{
+    kind: "single" | "batch";
+    grades: SubmittedGrade[];
+  } | null>(null);
+
+  const [numericApprovalRemarks, setNumericApprovalRemarks] = useState("");
   const [returnGrade, setReturnGrade] = useState<SubmittedGrade | null>(null);
   const [returnReason, setReturnReason] = useState("");
   const [returnEvidenceNotes, setReturnEvidenceNotes] = useState("");
@@ -1336,6 +1358,9 @@ export default function PendingGrades() {
 
   const [evidenceError, setEvidenceError] = useState("");
   const [specialApprovalError, setSpecialApprovalError] = useState("");
+  const [specialEvidenceNotes, setSpecialEvidenceNotes] = useState("");
+
+  const [specialApprovalRemarks, setSpecialApprovalRemarks] = useState("");
 
   useEffect(() => {
     if (!authenticated) {
@@ -1648,7 +1673,7 @@ export default function PendingGrades() {
     setRefreshKey((current) => current + 1);
   };
 
-  const approveSelectedNumericBatch = async () => {
+  const approveSelectedNumericBatch = async (remarksInput: string) => {
     if (
       actionGradeId !== null ||
       loading ||
@@ -1667,12 +1692,6 @@ export default function PendingGrades() {
       });
       return;
     }
-
-    const remarksInput = window.prompt(
-      `Shared approval remarks for ${selected.length} numeric semester submissions (10–500 characters):`,
-      "",
-    );
-    if (remarksInput === null) return;
 
     const reviewRemarks = remarksInput.trim();
     if (
@@ -1790,24 +1809,29 @@ export default function PendingGrades() {
     }
   };
 
-  const approveGrade = async (grade: SubmittedGrade) => {
+  const approveGrade = async (grade: SubmittedGrade, remarks: string) => {
     if (
+      actionGradeId !== null ||
+      loading ||
+      error ||
       grade.grades.grading_outcome !== "NUMERIC" ||
       grade.sheet_status !== "IN_PROGRESS" ||
       grade.officially_published
-    )
+    ) {
       return;
+    }
 
-    const remarks = window.prompt(
-      `Review remarks for ${grade.student.full_name} (10–500 characters):`,
-      "",
-    );
-    if (remarks === null) return;
     const cleanRemarks = remarks.trim();
-    if (cleanRemarks.length < 10 || cleanRemarks.length > 500) {
+
+    if (
+      cleanRemarks.length < 10 ||
+      cleanRemarks.length > 500 ||
+      hasDisallowedControlCharacters(cleanRemarks)
+    ) {
       setActionNotice({
         type: "error",
-        message: "Review remarks must be between 10 and 500 characters.",
+        message:
+          "Review remarks must be 10–500 characters without disallowed control characters.",
       });
       return;
     }
@@ -1877,6 +1901,94 @@ export default function PendingGrades() {
     }
   };
 
+  // Numeric approval modal
+  const openNumericApproval = (grade?: SubmittedGrade) => {
+    const dialog = numericApprovalDialogRef.current;
+
+    if (!dialog || dialog.open || actionGradeId !== null || loading || error) {
+      return;
+    }
+
+    const selected = grade ? [grade] : [...selectedNumericBatchGrades];
+
+    if (
+      (!grade && selected.length < 2) ||
+      selected.some(
+        (item) =>
+          item.grades.grading_outcome !== "NUMERIC" ||
+          item.sheet_status !== "IN_PROGRESS" ||
+          item.officially_published,
+      )
+    ) {
+      return;
+    }
+
+    setNumericApprovalTarget({
+      kind: grade ? "single" : "batch",
+      grades: selected,
+    });
+
+    setNumericApprovalRemarks("");
+    dialog.showModal();
+  };
+
+  const confirmNumericApproval = () => {
+    const target = numericApprovalTarget;
+    const remarks = numericApprovalRemarks.trim();
+
+    if (
+      !target ||
+      actionGradeId !== null ||
+      loading ||
+      error ||
+      remarks.length < 10 ||
+      remarks.length > 500 ||
+      hasDisallowedControlCharacters(remarks)
+    ) {
+      return;
+    }
+
+    const current =
+      target.kind === "batch"
+        ? selectedNumericBatchGrades
+        : filteredGrades.filter(
+            (item) => item.submission_id === target.grades[0]?.submission_id,
+          );
+
+    const selectionChanged =
+      current.length !== target.grades.length ||
+      !target.grades.every((saved) =>
+        current.some(
+          (item) =>
+            item.submission_id === saved.submission_id &&
+            item.grade_id === saved.grade_id &&
+            item.record_version === saved.record_version &&
+            item.grades.grading_outcome === "NUMERIC" &&
+            item.sheet_status === "IN_PROGRESS" &&
+            !item.officially_published,
+        ),
+      );
+
+    if (selectionChanged) {
+      numericApprovalDialogRef.current?.close();
+
+      setActionNotice({
+        type: "error",
+        message:
+          "The selected submissions changed. Review the queue and try again.",
+      });
+
+      return;
+    }
+
+    numericApprovalDialogRef.current?.close();
+
+    if (target.kind === "batch") {
+      void approveSelectedNumericBatch(remarks);
+    } else {
+      void approveGrade(current[0], remarks);
+    }
+  };
   const approveSpecialOutcome = async (grade: SubmittedGrade) => {
     if (
       actionGradeId !== null ||
@@ -1904,23 +2016,8 @@ export default function PendingGrades() {
       return;
     }
 
-    const evidenceInput = window.prompt(
-      `Evidence verification notes for ${grade.student.full_name} (20–1000 characters):`,
-      "",
-    );
-
-    if (evidenceInput === null) return;
-
-    const evidenceNotes = evidenceInput.trim();
-
-    const remarksInput = window.prompt(
-      "Program Head approval remarks (10–500 characters):",
-      "",
-    );
-
-    if (remarksInput === null) return;
-
-    const reviewRemarks = remarksInput.trim();
+    const evidenceNotes = specialEvidenceNotes.trim();
+    const reviewRemarks = specialApprovalRemarks.trim();
 
     if (
       evidenceNotes.length < 20 ||
@@ -3021,7 +3118,7 @@ export default function PendingGrades() {
                   actionGradeId !== null ||
                   selectedNumericBatchGrades.length < 2
                 }
-                onClick={() => void approveSelectedNumericBatch()}
+                onClick={() => openNumericApproval()}
               >
                 <Check size={14} />
                 {actionGradeId === -1
@@ -3206,7 +3303,7 @@ export default function PendingGrades() {
                             <button
                               type="button"
                               className="program-head-approve-button"
-                              onClick={() => void approveGrade(grade)}
+                              onClick={() => openNumericApproval(grade)}
                               disabled={
                                 busy ||
                                 actionGradeId !== null ||
@@ -3230,6 +3327,8 @@ export default function PendingGrades() {
                                 setEvidence(null);
                                 setEvidenceError("");
                                 setSpecialApprovalError("");
+                                setSpecialEvidenceNotes("");
+                                setSpecialApprovalRemarks("");
                                 setEvidenceGrade(grade);
                               }}
                               disabled={actionGradeId !== null}
@@ -3483,6 +3582,107 @@ export default function PendingGrades() {
           </section>
         )}
 
+        <dialog
+          ref={numericApprovalDialogRef}
+          className="program-head-return-modal program-head-numeric-approval-dialog"
+          aria-labelledby="program-head-numeric-approval-title"
+          onClose={() => {
+            setNumericApprovalTarget(null);
+            setNumericApprovalRemarks("");
+          }}
+        >
+          <header className="program-head-return-modal-header">
+            <div>
+              <span className="program-head-return-modal-icon">
+                <CheckCircle2 size={18} />
+              </span>
+
+              <div>
+                <small>Grade Review</small>
+
+                <h2 id="program-head-numeric-approval-title">
+                  {numericApprovalTarget?.kind === "batch"
+                    ? "Approve Selected Numeric Grades"
+                    : "Approve Numeric Grade"}
+                </h2>
+
+                <p>
+                  Review the selected submissions before approval. Publication
+                  remains a separate action.
+                </p>
+              </div>
+            </div>
+          </header>
+
+          {numericApprovalTarget && (
+            <>
+              <div className="program-head-return-grade-summary">
+                {numericApprovalTarget.grades.map((grade) => (
+                  <div key={grade.submission_id}>
+                    <span>
+                      {grade.student.student_number} ·{" "}
+                      {grade.class.subject.subject_code}
+                    </span>
+
+                    <strong>{grade.student.full_name}</strong>
+
+                    <small>
+                      {formatPercentage(grade.grades.overall_percentage)}
+                      {" · "}
+                      {formatGrade(grade.grades.final_rating)}
+                    </small>
+                  </div>
+                ))}
+              </div>
+
+              <div className="program-head-return-field">
+                <PredefinedMessageField
+                  label="Approval Remarks"
+                  options={getPredefinedMessages(
+                    numericApprovalTarget.kind === "batch"
+                      ? "numericBatchApprovalRemarks"
+                      : "numericApprovalRemarks",
+                  )}
+                  value={numericApprovalRemarks}
+                  onChange={setNumericApprovalRemarks}
+                  placeholder="Select an approval remark or enter a custom message."
+                  minLength={10}
+                  maxLength={500}
+                  rows={3}
+                  required
+                />
+              </div>
+            </>
+          )}
+
+          <footer className="program-head-return-modal-actions">
+            <button
+              type="button"
+              className="program-head-return-cancel"
+              onClick={() => numericApprovalDialogRef.current?.close()}
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              className="program-head-approve-button"
+              onClick={confirmNumericApproval}
+              disabled={
+                !numericApprovalTarget ||
+                loading ||
+                !!error ||
+                actionGradeId !== null ||
+                numericApprovalRemarks.trim().length < 10 ||
+                numericApprovalRemarks.trim().length > 500 ||
+                hasDisallowedControlCharacters(numericApprovalRemarks.trim())
+              }
+            >
+              <Check size={14} />
+              Continue to Approval
+            </button>
+          </footer>
+        </dialog>
         {evidenceGrade && (
           <div
             className="program-head-return-backdrop"
@@ -3661,6 +3861,86 @@ export default function PendingGrades() {
                       This is the original saved submission snapshot, not a
                       recalculation. Review actions remain separate.
                     </p>
+                    {["INCOMPLETE", "UNOFFICIAL_DROP"].includes(
+                      evidenceGrade.grades.grading_outcome,
+                    ) &&
+                      evidence.read_only === true &&
+                      evidence.submission.submission_id ===
+                        evidenceGrade.submission_id &&
+                      evidence.submission.offering_id ===
+                        evidenceGrade.class.offering_id &&
+                      evidence.submission.enrollment_subject_id ===
+                        evidenceGrade.enrollment_subject_id &&
+                      evidence.submission.record_version ===
+                        evidenceGrade.record_version &&
+                      evidence.calculation_snapshot.special_outcome
+                        ?.outcome_type ===
+                        evidenceGrade.grades.grading_outcome &&
+                      evidenceGrade.sheet_status === "IN_PROGRESS" &&
+                      !evidenceGrade.officially_published && (
+                        <div className="program-head-special-review-fields">
+                          <div className="program-head-special-review-heading">
+                            <ShieldCheck size={18} />
+
+                            <div>
+                              <strong>Special Outcome Review</strong>
+
+                              <p>
+                                Verify the saved evidence before selecting the
+                                appropriate approval remarks.
+                              </p>
+                            </div>
+                          </div>
+
+                          <PredefinedMessageField
+                            label="Evidence Verification Notes"
+                            options={getPredefinedMessages(
+                              evidenceGrade.grades.grading_outcome ===
+                                "INCOMPLETE"
+                                ? "incEvidenceReviewNotes"
+                                : "udEvidenceReviewNotes",
+                            )}
+                            value={specialEvidenceNotes}
+                            onChange={(value) => {
+                              setSpecialEvidenceNotes(value);
+                              setSpecialApprovalError("");
+                            }}
+                            placeholder="Select evidence verification notes or enter a custom message."
+                            minLength={20}
+                            maxLength={1000}
+                            rows={3}
+                            disabled={actionGradeId !== null}
+                            required
+                          />
+
+                          <PredefinedMessageField
+                            label="Approval Remarks"
+                            options={getPredefinedMessages(
+                              evidenceGrade.grades.grading_outcome ===
+                                "INCOMPLETE"
+                                ? "incApprovalRemarks"
+                                : "udApprovalRemarks",
+                            )}
+                            value={specialApprovalRemarks}
+                            onChange={(value) => {
+                              setSpecialApprovalRemarks(value);
+                              setSpecialApprovalError("");
+                            }}
+                            placeholder="Select approval remarks or enter a custom message."
+                            minLength={10}
+                            maxLength={500}
+                            rows={3}
+                            disabled={actionGradeId !== null}
+                            required
+                          />
+
+                          <small>
+                            Approval confirms that the submitted evidence has
+                            been reviewed. Official publication remains a
+                            separate action.
+                          </small>
+                        </div>
+                      )}
                   </>
                 ) : null}
               </div>
@@ -3692,7 +3972,15 @@ export default function PendingGrades() {
                           ?.outcome_type !==
                           evidenceGrade.grades.grading_outcome ||
                         evidenceGrade.sheet_status !== "IN_PROGRESS" ||
-                        evidenceGrade.officially_published
+                        evidenceGrade.officially_published ||
+                        specialEvidenceNotes.trim().length < 20 ||
+                        specialEvidenceNotes.trim().length > 1000 ||
+                        specialApprovalRemarks.trim().length < 10 ||
+                        specialApprovalRemarks.trim().length > 500 ||
+                        hasDisallowedControlCharacters(
+                          specialEvidenceNotes.trim() +
+                            specialApprovalRemarks.trim(),
+                        )
                       }
                       onClick={() => openSpecialReturnModal(evidenceGrade)}
                     >
@@ -3850,58 +4138,63 @@ export default function PendingGrades() {
 
               {returnGrade.grades.grading_outcome !== "NUMERIC" && (
                 <div className="program-head-return-field">
-                  <div className="program-head-return-label">
-                    <label htmlFor="program-head-return-evidence-notes">
-                      INC/UD Evidence-Review Notes (20–2000 characters)
-                    </label>
-                    <span>{returnEvidenceNotes.length}/2000</span>
-                  </div>
-                  <textarea
+                  <PredefinedMessageField
                     id="program-head-return-evidence-notes"
+                    label="Evidence-Review Notes"
+                    options={getPredefinedMessages(
+                      returnGrade.grades.grading_outcome === "INCOMPLETE"
+                        ? "incReturnEvidenceNotes"
+                        : "udReturnEvidenceNotes",
+                    )}
                     value={returnEvidenceNotes}
-                    onChange={(event) => {
-                      setReturnEvidenceNotes(event.target.value);
+                    onChange={(value) => {
+                      setReturnEvidenceNotes(value);
                       setReturnError("");
                     }}
-                    disabled={actionGradeId !== null}
+                    placeholder="Select an evidence concern or enter custom review notes."
+                    minLength={20}
                     maxLength={2000}
-                    rows={4}
-                    placeholder="Describe the missing or insufficient INC/UD supporting evidence."
+                    rows={3}
+                    disabled={actionGradeId !== null}
+                    required
                   />
+
                   <small>
                     The evidence and original submission are preserved for
-                    audit. The Faculty will revise supporting documentation, not
+                    audit. Faculty will revise supporting documentation, not
                     gradebook scores.
                   </small>
                 </div>
               )}
 
               <div className="program-head-return-field">
-                <div className="program-head-return-label">
-                  <label htmlFor="program-head-return-reason">
-                    Return Reason
-                  </label>
-                  <span>{returnReason.length}/500</span>
-                </div>
-                <textarea
+                <PredefinedMessageField
                   id="program-head-return-reason"
+                  label="Return Reason"
+                  options={getPredefinedMessages(
+                    returnGrade.grades.grading_outcome === "INCOMPLETE"
+                      ? "incReturnReasons"
+                      : returnGrade.grades.grading_outcome === "UNOFFICIAL_DROP"
+                        ? "udReturnReasons"
+                        : "numericReturnReasons",
+                  )}
                   value={returnReason}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (value.length <= 500) {
-                      setReturnReason(value);
-                      setReturnError("");
-                    }
+                  onChange={(value) => {
+                    setReturnReason(value);
+                    setReturnError("");
                   }}
-                  disabled={actionGradeId !== null}
+                  placeholder="Select a return reason or enter a custom message."
+                  minLength={15}
                   maxLength={500}
-                  rows={6}
-                  placeholder="Example: Please verify the final rating before resubmitting."
-                  autoFocus
+                  rows={3}
+                  disabled={actionGradeId !== null}
+                  required
                 />
+
                 <small>
-                  A clear reason is required so the Faculty knows what needs
-                  correction.
+                  {returnGrade.grades.grading_outcome === "NUMERIC"
+                    ? "Specify the corrections needed within the selected grading term."
+                    : "Specify the supporting documentation that Faculty needs to revise."}
                 </small>
               </div>
 
@@ -3928,9 +4221,15 @@ export default function PendingGrades() {
                   disabled={
                     actionGradeId !== null ||
                     returnReason.trim().length < 15 ||
+                    returnReason.trim().length > 500 ||
+                    hasDisallowedControlCharacters(returnReason.trim()) ||
                     (returnGrade.grades.grading_outcome !== "NUMERIC" &&
                       (!returnSpecialEvidenceVerified ||
-                        returnEvidenceNotes.trim().length < 20))
+                        returnEvidenceNotes.trim().length < 20 ||
+                        returnEvidenceNotes.trim().length > 2000 ||
+                        hasDisallowedControlCharacters(
+                          returnEvidenceNotes.trim(),
+                        )))
                   }
                 >
                   <Undo2 size={14} />

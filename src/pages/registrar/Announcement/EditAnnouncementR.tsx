@@ -24,6 +24,10 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import {
+  registrarAnnouncementTemplates,
+  hasUnfilledAnnouncementFields,
+} from "../../../data/predefinedMessages";
 import "../../../styles/announcementEditR.css";
 
 const ANNOUNCEMENT_API_URL = apiUrl("/api/announcement-management");
@@ -134,7 +138,6 @@ export default function AnnouncementEditR() {
       // Date input stays focused for keyboard entry on restricted browsers.
     }
   };
-
 
   // =====================================================
   // AUTHENTICATION
@@ -421,6 +424,29 @@ export default function AnnouncementEditR() {
     };
   }
 
+  const applyAnnouncementTemplate = (templateId: string) => {
+    if (saving || !templateId) return;
+
+    const template = registrarAnnouncementTemplates.find(
+      (item) => item.id === templateId,
+    );
+
+    if (!template) return;
+
+    if (
+      (title.trim() || content.trim()) &&
+      !window.confirm(
+        "Replace the current title and content with this template?",
+      )
+    ) {
+      return;
+    }
+
+    setTitle(template.title);
+    setContent(template.content);
+    setError("");
+  };
+
   // =====================================================
   // SUBMIT
   // =====================================================
@@ -453,6 +479,14 @@ export default function AnnouncementEditR() {
 
     if (!cleanContent) {
       setError("Content is required.");
+      return;
+    }
+
+    if (hasUnfilledAnnouncementFields(cleanTitle, cleanContent)) {
+      setError(
+        "Complete all template placeholders before saving the announcement.",
+      );
+
       return;
     }
 
@@ -577,7 +611,8 @@ export default function AnnouncementEditR() {
             </div>
             <h1>Edit Announcement</h1>
             <p>
-              Update announcement information, manage recipients, and modify publication settings.
+              Update announcement information, manage recipients, and modify
+              publication settings.
             </p>
           </div>
 
@@ -651,6 +686,34 @@ export default function AnnouncementEditR() {
                     <div className="registrar-announcement-edit__fields">
                       <label className="registrar-announcement-edit__field">
                         <span>
+                          <label className="registrar-announcement-edit__field">
+                            <span>Announcement Template (optional)</span>
+
+                            <select
+                              value=""
+                              disabled={saving}
+                              onChange={(event) =>
+                                applyAnnouncementTemplate(event.target.value)
+                              }
+                            >
+                              <option value="">
+                                Select an announcement template
+                              </option>
+
+                              {registrarAnnouncementTemplates.map(
+                                (template) => (
+                                  <option key={template.id} value={template.id}>
+                                    {template.label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+
+                            <small>
+                              Choosing a template replaces the current title and
+                              content after confirmation.
+                            </small>
+                          </label>
                           Title <em>*</em>
                         </span>
                         <input
@@ -899,17 +962,17 @@ export default function AnnouncementEditR() {
                           <CalendarDays size={14} /> Publish Date <em>*</em>
                         </span>
                         <span className="registrar-announcement-edit__date-control">
-                        <input
-                          ref={publishDateRef}
-                          id="announcement-edit-publish-date"
-                          type="date"
-                          value={publishDate}
-                          onChange={(event) =>
-                            setPublishDate(event.target.value)
-                          }
-                          disabled={saving}
-                          required
-                        />
+                          <input
+                            ref={publishDateRef}
+                            id="announcement-edit-publish-date"
+                            type="date"
+                            value={publishDate}
+                            onChange={(event) =>
+                              setPublishDate(event.target.value)
+                            }
+                            disabled={saving}
+                            required
+                          />
                           <button
                             type="button"
                             className="registrar-announcement-edit__calendar-button"
@@ -931,17 +994,17 @@ export default function AnnouncementEditR() {
                           <CalendarClock size={14} /> Expiry Date
                         </span>
                         <span className="registrar-announcement-edit__date-control">
-                        <input
-                          ref={expiryDateRef}
-                          id="announcement-edit-expiry-date"
-                          type="date"
-                          value={expiryDate}
-                          onChange={(event) =>
-                            setExpiryDate(event.target.value)
-                          }
-                          min={publishDate || undefined}
-                          disabled={saving}
-                        />
+                          <input
+                            ref={expiryDateRef}
+                            id="announcement-edit-expiry-date"
+                            type="date"
+                            value={expiryDate}
+                            onChange={(event) =>
+                              setExpiryDate(event.target.value)
+                            }
+                            min={publishDate || undefined}
+                            disabled={saving}
+                          />
                           <button
                             type="button"
                             className="registrar-announcement-edit__calendar-button"

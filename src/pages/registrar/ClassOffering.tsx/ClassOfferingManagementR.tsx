@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
@@ -22,6 +23,8 @@ import {
 } from "lucide-react";
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import { apiUrl } from "../../../services/api";
 import "../../../styles/OfferingBatchesR.css";
 
@@ -285,6 +288,12 @@ export default function ClassOfferingManagementR() {
   >([]);
   const [facultyReviewId, setFacultyReviewId] = useState<number | null>(null);
   const [facultyReviewError, setFacultyReviewError] = useState("");
+  const [facultyRejectionRequest, setFacultyRejectionRequest] =
+    useState<FacultyAssignmentRequest | null>(null);
+
+  const [facultyRejectionReason, setFacultyRejectionReason] = useState("");
+
+  const facultyRejectionDialogRef = useRef<HTMLDialogElement>(null);
   const [statusFilter, setStatusFilter] = useState("All");
   const [reviewAcademicYearId, setReviewAcademicYearId] = useState("");
   const [reviewSemesterId, setReviewSemesterId] = useState("");
@@ -1008,23 +1017,66 @@ export default function ClassOfferingManagementR() {
     }
   };
 
+  useEffect(() => {
+    const dialog = facultyRejectionDialogRef.current;
+
+    if (!dialog) return;
+
+    if (facultyRejectionRequest && !dialog.open) {
+      dialog.showModal();
+    } else if (!facultyRejectionRequest && dialog.open) {
+      dialog.close();
+    }
+  }, [facultyRejectionRequest]);
+
+  const openFacultyRejection = (request: FacultyAssignmentRequest) => {
+    if (facultyReviewId !== null || queueLoading) return;
+
+    setFacultyReviewError("");
+    setFacultyRejectionReason("");
+    setFacultyRejectionRequest(request);
+  };
+
+  const closeFacultyRejection = () => {
+    if (facultyReviewId !== null) return;
+
+    setFacultyRejectionRequest(null);
+    setFacultyRejectionReason("");
+    setFacultyReviewError("");
+  };
+
   const reviewFacultyRequest = async (
     request: FacultyAssignmentRequest,
     decision: "Approved" | "Rejected",
+    remarksInput = "",
   ) => {
-    if (facultyReviewId !== null) return;
+    if (facultyReviewId !== null || queueLoading) return;
 
-    let reviewRemarks = "";
+    const reviewRemarks = remarksInput.trim();
+
     if (decision === "Rejected") {
-      const entered = window.prompt(
-        `Reason for rejecting professor assignment request #${request.request_id}:`,
-      );
-      if (entered === null) return;
-      reviewRemarks = entered.trim();
+      if (facultyRejectionRequest?.request_id !== request.request_id) {
+        return;
+      }
+
+      if (
+        !facultyRequests.some(
+          (item) =>
+            item.request_id === request.request_id && item.status === "Pending",
+        )
+      ) {
+        setFacultyReviewError(
+          "This professor assignment request is no longer pending.",
+        );
+
+        return;
+      }
+
       if (!reviewRemarks || reviewRemarks.length > 500) {
         setFacultyReviewError(
           "A rejection reason of 1–500 characters is required.",
         );
+
         return;
       }
     } else if (
@@ -1057,6 +1109,10 @@ export default function ClassOfferingManagementR() {
       setFacultyRequests((current) =>
         current.filter((item) => item.request_id !== request.request_id),
       );
+      if (decision === "Rejected") {
+        setFacultyRejectionRequest(null);
+        setFacultyRejectionReason("");
+      }
       await loadBatches();
       if (selectedBatch?.batch_id === request.batch_id) {
         try {
@@ -1785,9 +1841,7 @@ export default function ClassOfferingManagementR() {
                     <button
                       type="button"
                       className="offering-batches-button offering-batches-button--secondary"
-                      onClick={() =>
-                        void reviewFacultyRequest(request, "Rejected")
-                      }
+                      onClick={() => openFacultyRejection(request)}
                       disabled={facultyReviewId !== null || queueLoading}
                     >
                       <X size={16} /> Reject
@@ -1799,6 +1853,119 @@ export default function ClassOfferingManagementR() {
           )}
         </section>
 
+        <dialog
+          ref={facultyRejectionDialogRef}
+          className="offering-batches-modal offering-batches-rejection-dialog"
+          aria-labelledby="faculty-rejection-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeFacultyRejection();
+          }}
+        >
+          {facultyRejectionRequest && (
+            <>
+              <header className="offering-batches-modal-header">
+                <div>
+                  <span className="offering-batches-eyebrow">
+                    REGISTRAR · PROFESSOR ASSIGNMENT
+                  </span>
+
+                  <h2 id="faculty-rejection-title">
+                    Reject Professor Assignment
+                  </h2>
+                </div>
+              </header>
+
+              <div className="offering-batches-rejection-body">
+                <div className="offering-batches-rejection-summary">
+                  <strong>
+                    {facultyRejectionRequest.subject_code}
+                    {" · "}
+                    {facultyRejectionRequest.section_name}
+                  </strong>
+
+                  <span>{facultyRejectionRequest.subject_name}</span>
+
+                  <small>
+                    Proposed professor:{" "}
+                    {facultyRejectionRequest.proposed_faculty_name}
+                  </small>
+
+                  <small>
+                    {facultyRejectionRequest.schedule_days || "—"}
+                    {" · "}
+                    {facultyRejectionRequest.schedule_time || "—"}
+                  </small>
+                </div>
+
+                <p className="offering-batches-rejection-hint">
+                  Rejecting this request will not change the existing professor
+                  assignment or class schedule.
+                </p>
+
+                <PredefinedMessageField
+                  label="Rejection Reason"
+                  options={getPredefinedMessages(
+                    "professorAssignmentRejectionReasons",
+                  )}
+                  value={facultyRejectionReason}
+                  onChange={(value) => {
+                    setFacultyRejectionReason(value);
+                    setFacultyReviewError("");
+                  }}
+                  placeholder="Select a rejection reason or enter a custom message."
+                  maxLength={500}
+                  rows={3}
+                  disabled={facultyReviewId !== null}
+                  required
+                />
+
+                {facultyReviewError && (
+                  <div
+                    className="offering-batches-alert offering-batches-alert--error"
+                    role="alert"
+                  >
+                    <AlertCircle size={16} />
+                    {facultyReviewError}
+                  </div>
+                )}
+              </div>
+
+              <footer className="offering-batches-modal-footer">
+                <button
+                  type="button"
+                  className="offering-batches-button offering-batches-button--secondary"
+                  disabled={facultyReviewId !== null}
+                  onClick={closeFacultyRejection}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className="offering-batches-button offering-batches-rejection-confirm"
+                  disabled={
+                    facultyReviewId !== null ||
+                    queueLoading ||
+                    !facultyRejectionReason.trim() ||
+                    facultyRejectionReason.trim().length > 500
+                  }
+                  onClick={() =>
+                    void reviewFacultyRequest(
+                      facultyRejectionRequest,
+                      "Rejected",
+                      facultyRejectionReason,
+                    )
+                  }
+                >
+                  {facultyReviewId !== null
+                    ? "Rejecting…"
+                    : "Confirm Rejection"}
+                </button>
+              </footer>
+            </>
+          )}
+        </dialog>
         {(detailLoading || selectedBatch) &&
           modalHost &&
           createPortal(

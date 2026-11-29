@@ -22,6 +22,10 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import {
+  registrarAnnouncementTemplates,
+  hasUnfilledAnnouncementFields,
+} from "../../../data/predefinedMessages";
 import "../../../styles/announcementCreateR.css";
 
 const ANNOUNCEMENT_API_URL = apiUrl("/api/announcement-management");
@@ -211,6 +215,29 @@ export default function AnnouncementCreateR() {
     setError("");
   };
 
+  const applyAnnouncementTemplate = (templateId: string) => {
+    if (loading || !templateId) return;
+
+    const template = registrarAnnouncementTemplates.find(
+      (item) => item.id === templateId,
+    );
+
+    if (!template) return;
+
+    if (
+      (title.trim() || content.trim()) &&
+      !window.confirm(
+        "Replace the current title and content with this template?",
+      )
+    ) {
+      return;
+    }
+
+    setTitle(template.title);
+    setContent(template.content);
+    setError("");
+  };
+
   // Submit
 
   async function handleSubmit(event: React.FormEvent) {
@@ -237,6 +264,13 @@ export default function AnnouncementCreateR() {
       return;
     }
 
+    if (hasUnfilledAnnouncementFields(cleanTitle, cleanContent)) {
+      setError(
+        "Complete all template placeholders before saving the announcement.",
+      );
+
+      return;
+    }
     if (!publishDate) {
       setError("Publish date is required.");
       return;
@@ -421,6 +455,32 @@ export default function AnnouncementCreateR() {
                 <div className="registrar-announcement-create__fields">
                   <label className="registrar-announcement-create__field">
                     <span>
+                      <label className="registrar-announcement-create__field">
+                        <span>Announcement Template (optional)</span>
+
+                        <select
+                          value=""
+                          disabled={loading}
+                          onChange={(event) =>
+                            applyAnnouncementTemplate(event.target.value)
+                          }
+                        >
+                          <option value="">
+                            Select an announcement template
+                          </option>
+
+                          {registrarAnnouncementTemplates.map((template) => (
+                            <option key={template.id} value={template.id}>
+                              {template.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        <small>
+                          Choosing a template fills the title and content.
+                          Replace any placeholders before saving.
+                        </small>
+                      </label>
                       Title <em>*</em>
                     </span>
                     <input

@@ -2,6 +2,8 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 
 // =====================================================
 // API
@@ -1058,27 +1060,25 @@ export default function AddSpecialOfferingModal({
           {/* =============================================== */}
           {/* REASON */}
           {/* =============================================== */}
-
           <div className="class-offering-field">
-            <label htmlFor="special-offering-reason">
-              Special / Retake Reason
-            </label>
-
-            <textarea
+            <PredefinedMessageField
               id="special-offering-reason"
+              label="Special / Retake Reason"
+              options={getPredefinedMessages("specialOfferingCreationReasons")}
               value={reason}
-              disabled={loading}
-              placeholder="Example: Approved retake class for students who need CC104 during Second Semester."
-              onChange={(event) => {
-                setReason(event.target.value);
-
+              onChange={(value) => {
+                setReason(value);
                 setError("");
               }}
+              placeholder="Select the academic reason for creating this special subject."
+              rows={3}
+              disabled={loading}
+              required
             />
 
             <small>
-              Required. Explain the academic reason this subject must run
-              outside the normal current-term curriculum setup.
+              Required. Select the applicable academic reason for preparing a
+              subject outside the regular curriculum setup.
             </small>
           </div>
 

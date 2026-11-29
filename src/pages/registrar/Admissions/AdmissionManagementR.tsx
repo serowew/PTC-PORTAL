@@ -21,6 +21,8 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import AdmissionPeriodsPanel from "./AdmissionPeriodsPanel";
 import { apiUrl } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import { authService } from "../../../services/auth.service";
 import "../../../styles/RegistrarStudentlist.css";
 import "../../../styles/AdmissionManagementR.css";
@@ -446,6 +448,11 @@ export default function AdmissionManagementR() {
 
   async function submitReview() {
     if (!detail || reviewBusy) return;
+    if (reviewNotes.trim().length > 1000) {
+      setDetailsError("Review notes must not exceed 1000 characters.");
+
+      return;
+    }
     if (decision === "Verified" && !Object.values(flags).every(Boolean)) {
       setDetailsError(
         "All four verification checks are required before marking an applicant Verified.",
@@ -1148,9 +1155,12 @@ export default function AdmissionManagementR() {
                         <select
                           id="admission-decision"
                           value={decision}
-                          onChange={(event) =>
-                            setDecision(event.target.value as ReviewDecision)
-                          }
+                          disabled={reviewBusy}
+                          onChange={(event) => {
+                            setDecision(event.target.value as ReviewDecision);
+                            setReviewNotes("");
+                            setDetailsError("");
+                          }}
                         >
                           <option value="Verified">Verified</option>
                           {detail.applicationStatus === "Submitted" && (
@@ -1205,19 +1215,38 @@ export default function AdmissionManagementR() {
                         </p>
                       </div>
                       <div className="col-12">
-                        <label htmlFor="admission-review-notes">
-                          Review notes
-                        </label>
-                        <textarea
+                        <PredefinedMessageField
                           id="admission-review-notes"
-                          className="form-control"
-                          rows={3}
-                          maxLength={1000}
-                          value={reviewNotes}
-                          onChange={(event) =>
-                            setReviewNotes(event.target.value)
+                          label={
+                            decision === "Verified"
+                              ? "Verification Remarks (optional)"
+                              : decision === "Needs Correction"
+                                ? "Correction Instructions"
+                                : "Rejection Reason"
                           }
-                          placeholder="Staff verification notes (required for correction or rejection)"
+                          options={getPredefinedMessages(
+                            decision === "Verified"
+                              ? "admissionVerificationRemarks"
+                              : decision === "Needs Correction"
+                                ? "admissionCorrectionReasons"
+                                : "admissionRejectionReasons",
+                          )}
+                          value={reviewNotes}
+                          onChange={(value) => {
+                            setReviewNotes(value);
+                            setDetailsError("");
+                          }}
+                          placeholder={
+                            decision === "Verified"
+                              ? "Select an optional verification remark."
+                              : decision === "Needs Correction"
+                                ? "Select what the applicant needs to correct."
+                                : "Select a rejection reason or enter a custom reason."
+                          }
+                          maxLength={1000}
+                          rows={3}
+                          disabled={reviewBusy}
+                          required={decision !== "Verified"}
                         />
                       </div>
                       <div className="col-12">
@@ -1226,8 +1255,10 @@ export default function AdmissionManagementR() {
                           className="registrar-student-list__action registrar-student-list__action--primary"
                           disabled={
                             reviewBusy ||
+                            reviewNotes.trim().length > 1000 ||
                             (decision === "Verified" &&
-                              !Object.values(flags).every(Boolean))
+                              !Object.values(flags).every(Boolean)) ||
+                            (decision !== "Verified" && !reviewNotes.trim())
                           }
                           onClick={() => void submitReview()}
                         >

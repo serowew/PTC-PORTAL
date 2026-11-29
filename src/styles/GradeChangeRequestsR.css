@@ -3075,3 +3075,22 @@ html
 .registrar-grade-change-page .registrar-grade-change-jump:hover {
   text-decoration: none;
 }
+
+/* Predefined Remarks */
+
+.registrar-grade-change-page
+  .registrar-grade-change-preset-field
+  > .ptc-predefined-message:first-child {
+  display: grid;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.registrar-grade-change-preset-field .ptc-predefined-message textarea {
+  min-height: 80px;
+  font-size: calc(12px * var(--ptc-font-scale, 1));
+}

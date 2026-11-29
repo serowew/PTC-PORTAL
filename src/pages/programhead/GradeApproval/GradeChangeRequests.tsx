@@ -23,6 +23,8 @@ import ModernIncClaims from "./ModernIncClaims";
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { api } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import "../../../styles/GradeChangeRequestsPH.css";
 
 const API_BASE_URL = api.url("/api/program-head/grades/grade-change-requests");
@@ -449,11 +451,7 @@ export default function GradeChangeRequests() {
       action,
     });
 
-    setReviewRemarks(
-      action === "approve"
-        ? "The completed requirement and proposed grade were reviewed and approved."
-        : "",
-    );
+    setReviewRemarks("");
 
     setReviewError("");
     setActionNotice(null);
@@ -1168,31 +1166,37 @@ export default function GradeChangeRequests() {
               </div>
 
               <div className="ph-grade-change-modal-field">
-                <div>
-                  <label htmlFor="ph-grade-change-review-remarks">
-                    {reviewDialog.action === "approve"
-                      ? "Review Remarks"
+                <PredefinedMessageField
+                  id="ph-grade-change-review-remarks"
+                  label={
+                    reviewDialog.action === "approve"
+                      ? "Approval Remarks (optional)"
                       : reviewDialog.action === "return"
                         ? "Return Reason"
-                        : "Rejection Reason"}
-                  </label>
-
-                  <span>{reviewRemarks.length}/1000</span>
-                </div>
-
-                <textarea
-                  id="ph-grade-change-review-remarks"
+                        : "Rejection Reason"
+                  }
+                  options={getPredefinedMessages(
+                    reviewDialog.action === "approve"
+                      ? "incGradeChangeApprovalRemarks"
+                      : reviewDialog.action === "return"
+                        ? "incGradeChangeReturnReasons"
+                        : "incClaimRejectionRemarks",
+                  )}
                   value={reviewRemarks}
-                  onChange={(event) => setReviewRemarks(event.target.value)}
+                  onChange={(value) => {
+                    setReviewRemarks(value);
+                    setReviewError("");
+                  }}
                   maxLength={1000}
-                  rows={5}
+                  rows={3}
                   disabled={processingRequestId !== null}
+                  required={reviewDialog.action !== "approve"}
                   placeholder={
                     reviewDialog.action === "approve"
-                      ? "Optional approval remarks..."
+                      ? "Select an optional approval remark."
                       : reviewDialog.action === "return"
-                        ? "Explain what the Faculty must correct..."
-                        : "Explain why this completion request is rejected..."
+                        ? "Select what Faculty needs to correct."
+                        : "Select a rejection reason."
                   }
                 />
 
@@ -1218,7 +1222,11 @@ export default function GradeChangeRequests() {
                   type="button"
                   className={`confirm ${reviewDialog.action}`}
                   onClick={() => void submitReviewAction()}
-                  disabled={processingRequestId !== null}
+                  disabled={
+                    processingRequestId !== null ||
+                    reviewRemarks.trim().length > 1000 ||
+                    (reviewDialog.action !== "approve" && !reviewRemarks.trim())
+                  }
                 >
                   {reviewDialog.action === "approve" ? (
                     <Check size={14} />

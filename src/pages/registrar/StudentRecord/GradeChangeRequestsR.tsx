@@ -21,6 +21,8 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import OfficialSheetReopening from "../../../components/Sheetsform/OfficialSheetReopening";
 import "../../../styles/GradeChangeRequestsR.css";
 
@@ -1427,21 +1429,22 @@ function ModernIncConversionQueue({
                       void process();
                     }}
                   >
-                    <label className="registrar-grade-change-modal-field">
-                      <span>
-                        Registrar conversion remarks (20–1000 characters)
-                      </span>
-
-                      <textarea
-                        rows={4}
-                        maxLength={1000}
-                        required
+                    <div className="registrar-grade-change-modal-field registrar-grade-change-preset-field">
+                      <PredefinedMessageField
+                        label="Registrar Conversion Remarks"
+                        options={getPredefinedMessages(
+                          "registrarIncConversionRemarks",
+                        )}
                         value={remarks}
+                        onChange={setRemarks}
+                        placeholder="Select a conversion remark or enter a custom message."
+                        minLength={20}
+                        maxLength={1000}
+                        rows={3}
                         disabled={processing}
-                        onChange={(event) => setRemarks(event.target.value)}
-                        placeholder="Describe the verified evidence and authorization for this INC conversion"
+                        required
                       />
-                    </label>
+                    </div>
 
                     <button
                       type="submit"
@@ -1609,9 +1612,7 @@ export default function GradeChangeRequestsR() {
     if (request.status !== "For Registrar Processing") return;
 
     setProcessRequest(request);
-    setRegistrarRemarks(
-      "Approved INC completion was verified and posted to the official academic record.",
-    );
+    setRegistrarRemarks("");
     setProcessError("");
     setNotice(null);
   };
@@ -2295,21 +2296,23 @@ export default function GradeChangeRequestsR() {
                 </p>
               </div>
 
-              <div className="registrar-grade-change-modal-field">
-                <div>
-                  <label htmlFor="registrar-grade-change-remarks">
-                    Registrar Remarks
-                  </label>
-                  <span>{registrarRemarks.length}/1000</span>
-                </div>
-                <textarea
+              <div className="registrar-grade-change-modal-field registrar-grade-change-preset-field">
+                <PredefinedMessageField
                   id="registrar-grade-change-remarks"
+                  label="Registrar Remarks"
+                  options={getPredefinedMessages("registrarLegacyIncRemarks")}
                   value={registrarRemarks}
-                  onChange={(event) => setRegistrarRemarks(event.target.value)}
+                  onChange={(value) => {
+                    setRegistrarRemarks(value);
+                    setProcessError("");
+                  }}
+                  placeholder="Select an official grade posting remark."
                   maxLength={1000}
-                  rows={5}
+                  rows={3}
                   disabled={processingId !== null}
+                  required
                 />
+
                 {processError && (
                   <div
                     className="registrar-grade-change-modal-error"
@@ -2334,7 +2337,11 @@ export default function GradeChangeRequestsR() {
                   type="button"
                   className="confirm"
                   onClick={() => void processApprovedRequest()}
-                  disabled={processingId !== null}
+                  disabled={
+                    processingId !== null ||
+                    !registrarRemarks.trim() ||
+                    registrarRemarks.trim().length > 1000
+                  }
                 >
                   <FileCheck2 size={14} />
                   {processingId !== null

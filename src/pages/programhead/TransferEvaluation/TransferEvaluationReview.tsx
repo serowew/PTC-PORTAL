@@ -29,6 +29,8 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { api } from "../../../services/api";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import "../../../styles/ProgramHeadTransferEvaluation.css";
 
 const API_BASE_URL = api.url("/api/program-head/transfer-evaluations");
@@ -720,7 +722,13 @@ export default function TransferEvaluationReview() {
 
     setDecisionSubject(subject);
     setDecisionStatus(status);
-    setDecisionReason(subject.decision.decision_reason || "");
+
+    setDecisionReason(
+      subject.decision.credit_status === status
+        ? subject.decision.decision_reason || ""
+        : "",
+    );
+
     setDecisionError("");
   };
 
@@ -1043,8 +1051,6 @@ export default function TransferEvaluationReview() {
               </div>
             )}
           </div>
-
-
         </section>
 
         {actionNotice && (
@@ -2089,37 +2095,32 @@ export default function TransferEvaluationReview() {
                   </div>
                 </div>
 
-                <label>
-                  <span>
-                    Decision Reason{" "}
-                    {decisionStatus === "Not Credited" && (
-                      <strong>Required</strong>
-                    )}
-                  </span>
-
-                  <textarea
-                    value={decisionReason}
-                    onChange={(event) => {
-                      const value = event.target.value;
-
-                      if (value.length <= 500) {
-                        setDecisionReason(value);
-                        setDecisionError("");
-                      }
-                    }}
-                    maxLength={500}
-                    rows={5}
-                    disabled={busyAction === "decision"}
-                    placeholder={
-                      decisionStatus === "Credited"
-                        ? "Optional: Explain why the subjects are academically equivalent."
-                        : "Explain why this previous-school subject does not satisfy the proposed PTC requirement."
-                    }
-                    autoFocus
-                  />
-
-                  <small>{decisionReason.length}/500 characters</small>
-                </label>
+                <PredefinedMessageField
+                  label={
+                    decisionStatus === "Credited"
+                      ? "Decision Reason (optional)"
+                      : "Reason for Not Credited"
+                  }
+                  options={getPredefinedMessages(
+                    decisionStatus === "Credited"
+                      ? "transferCreditedReasons"
+                      : "transferNotCreditedReasons",
+                  )}
+                  value={decisionReason}
+                  onChange={(value) => {
+                    setDecisionReason(value);
+                    setDecisionError("");
+                  }}
+                  maxLength={500}
+                  rows={3}
+                  disabled={busyAction === "decision"}
+                  required={decisionStatus === "Not Credited"}
+                  placeholder={
+                    decisionStatus === "Credited"
+                      ? "Select an optional academic equivalency reason."
+                      : "Select why the subject is not eligible for transfer credit."
+                  }
+                />
 
                 {decisionStatus === "Credited" && (
                   <div className="program-head-transfer-action-modal__info">
@@ -2156,7 +2157,12 @@ export default function TransferEvaluationReview() {
                     decisionStatus === "Credited" ? "primary" : "danger"
                   }
                   onClick={() => void saveDecision()}
-                  disabled={busyAction === "decision"}
+                  disabled={
+                    busyAction !== null ||
+                    decisionReason.trim().length > 500 ||
+                    (decisionStatus === "Not Credited" &&
+                      !decisionReason.trim())
+                  }
                 >
                   {decisionStatus === "Credited" ? (
                     <Check size={14} />
@@ -2220,30 +2226,22 @@ export default function TransferEvaluationReview() {
                   </p>
                 </div>
 
-                <label>
-                  <span>
-                    Return Reason <strong>Required</strong>
-                  </span>
-
-                  <textarea
-                    value={returnReason}
-                    onChange={(event) => {
-                      const value = event.target.value;
-
-                      if (value.length <= 500) {
-                        setReturnReason(value);
-                        setReturnError("");
-                      }
-                    }}
-                    maxLength={500}
-                    rows={5}
-                    disabled={busyAction === "return"}
-                    placeholder="Example: Please verify the transcript information and proposed PTC equivalency."
-                    autoFocus
-                  />
-
-                  <small>{returnReason.length}/500 characters</small>
-                </label>
+                <PredefinedMessageField
+                  label="Return Reason"
+                  options={getPredefinedMessages(
+                    "transferEvaluationReturnReasons",
+                  )}
+                  value={returnReason}
+                  onChange={(value) => {
+                    setReturnReason(value);
+                    setReturnError("");
+                  }}
+                  maxLength={500}
+                  rows={3}
+                  disabled={busyAction === "return"}
+                  placeholder="Select what the Registrar needs to correct."
+                  required
+                />
 
                 {returnError && (
                   <div className="program-head-transfer-action-modal__error">
@@ -2343,29 +2341,21 @@ export default function TransferEvaluationReview() {
                   </div>
                 </div>
 
-                <label>
-                  <span>Completion Remarks</span>
-
-                  <textarea
-                    value={completionRemarks}
-                    onChange={(event) => {
-                      const value = event.target.value;
-
-                      if (value.length <= 500) {
-                        setCompletionRemarks(value);
-                        setCompletionError("");
-                      }
-                    }}
-                    maxLength={500}
-                    rows={4}
-                    disabled={busyAction === "complete"}
-                    placeholder="Optional: Add a final Program Head review note."
-                  />
-
-                  <small>
-                    {completionRemarks.length}/500 characters · optional
-                  </small>
-                </label>
+                <PredefinedMessageField
+                  label="Completion Remarks (optional)"
+                  options={getPredefinedMessages(
+                    "transferEvaluationCompletionRemarks",
+                  )}
+                  value={completionRemarks}
+                  onChange={(value) => {
+                    setCompletionRemarks(value);
+                    setCompletionError("");
+                  }}
+                  maxLength={500}
+                  rows={3}
+                  disabled={busyAction === "complete"}
+                  placeholder="Select a final academic review remark."
+                />
 
                 {completionError && (
                   <div className="program-head-transfer-action-modal__error">

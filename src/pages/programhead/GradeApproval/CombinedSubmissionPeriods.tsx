@@ -10,8 +10,40 @@ import { useNavigate } from "react-router-dom";
 import { authService } from "../../../services/auth.service";
 import { api } from "../../../services/api";
 import "../../../styles/CombinedSubmissionPeriods.css";
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 
 type PeriodAction = "OPEN" | "CLOSE" | "REOPEN" | "CHANGE_DEADLINE";
+
+type SubmissionWindowAction = "CREATE" | PeriodAction;
+
+const submissionWindowActions = {
+  CREATE: {
+    label: "Create Closed Window",
+    messages: "gradingPeriodCreateReasons",
+    icon: CalendarClock,
+  },
+  OPEN: {
+    label: "Open Submissions",
+    messages: "gradingPeriodOpenReasons",
+    icon: CheckCircle2,
+  },
+  CLOSE: {
+    label: "Close Submissions",
+    messages: "gradingPeriodCloseReasons",
+    icon: LockKeyhole,
+  },
+  REOPEN: {
+    label: "Reopen Submissions",
+    messages: "gradingPeriodReopenReasons",
+    icon: RotateCcw,
+  },
+  CHANGE_DEADLINE: {
+    label: "Change Deadline",
+    messages: "gradingPeriodDeadlineReasons",
+    icon: CalendarClock,
+  },
+} as const;
 
 type SemesterPeriod = {
   period_id: number;
@@ -119,6 +151,9 @@ export default function CombinedSubmissionPeriods() {
   const [selectedKey, setSelectedKey] = useState("");
   const [deadline, setDeadline] = useState("");
   const [reason, setReason] = useState("");
+  const [selectedAction, setSelectedAction] = useState<
+    SubmissionWindowAction | ""
+  >("");
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -269,11 +304,72 @@ export default function CombinedSubmissionPeriods() {
   const canChangeDeadline =
     !!currentPeriod && currentPeriod.period_status === "OPEN" && !isExpired;
 
-  const deadlineValue = toDatabaseDeadline(deadline);
-  const reasonValid = reason.trim().length <= 1000;
+  const availableActions: SubmissionWindowAction[] = [];
 
-  const performAction = async (action: "CREATE" | PeriodAction) => {
-    if (busy || !currentScope || !reasonValid || loading) {
+  if (!currentPeriod) {
+    availableActions.push("CREATE");
+  } else {
+    if (canOpen) {
+      availableActions.push("OPEN");
+    }
+
+    if (canReopen) {
+      availableActions.push("REOPEN");
+    }
+
+    if (currentPeriod.period_status === "OPEN") {
+      availableActions.push("CLOSE");
+    }
+
+    if (canChangeDeadline) {
+      availableActions.push("CHANGE_DEADLINE");
+    }
+  }
+
+  const activeAction =
+    availableActions.length === 1
+      ? availableActions[0]
+      : availableActions.find((action) => action === selectedAction);
+
+  const actionConfig = activeAction
+    ? submissionWindowActions[activeAction]
+    : null;
+
+  const ActionIcon = actionConfig?.icon;
+
+  const requiresDeadline =
+    activeAction === "OPEN" ||
+    activeAction === "REOPEN" ||
+    activeAction === "CHANGE_DEADLINE";
+
+  const requiresReason =
+    activeAction === "REOPEN" || activeAction === "CHANGE_DEADLINE";
+
+  const deadlineValue = toDatabaseDeadline(deadline);
+
+  const reasonValid =
+    reason.trim().length <= 1000 &&
+    (!requiresReason || reason.trim().length >= 5);
+
+  // Reset inputs when the selected period changes
+  useEffect(() => {
+    setSelectedAction("");
+    setReason("");
+    setDeadline("");
+  }, [
+    currentScope?.key,
+    currentPeriod?.period_id,
+    currentPeriod?.record_version,
+  ]);
+
+  const performAction = async (action: SubmissionWindowAction) => {
+    if (
+      busy ||
+      !currentScope ||
+      !reasonValid ||
+      loading ||
+      action !== activeAction
+    ) {
       return;
     }
 
@@ -369,6 +465,8 @@ export default function CombinedSubmissionPeriods() {
       );
 
       setReason("");
+      setDeadline("");
+      setSelectedAction("");
       reload();
     } catch (caught) {
       setError(
@@ -501,7 +599,34 @@ export default function CombinedSubmissionPeriods() {
 
         {currentScope && !loading && (
           <div className="ph-combined-window__form">
-            {(canOpen || canReopen || canChangeDeadline) && (
+            {availableActions.length > 1 && (
+              <label className="ph-combined-window__field">
+                <span>Submission Window Action</span>
+
+                <select
+                  value={activeAction ?? ""}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setSelectedAction(
+                      event.target.value as SubmissionWindowAction | "",
+                    );
+
+                    setReason("");
+                    setDeadline("");
+                  }}
+                >
+                  <option value="">Select an action</option>
+
+                  {availableActions.map((action) => (
+                    <option key={action} value={action}>
+                      {submissionWindowActions[action].label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {requiresDeadline && (
               <label className="ph-combined-window__field">
                 <span>Submission deadline (database local time)</span>
 
@@ -514,80 +639,51 @@ export default function CombinedSubmissionPeriods() {
                 />
 
                 <small>
-                  Required when opening, reopening, or changing a deadline. The
-                  backend checks it against its own clock.
+                  The backend validates the selected deadline against its own
+                  clock.
                 </small>
               </label>
             )}
 
-            <label className="ph-combined-window__field">
-              <span>Change reason {canReopen ? "(required)" : ""}</span>
-
-              <textarea
-                rows={2}
-                maxLength={1000}
-                placeholder="Describe why the submission window is being changed"
-                value={reason}
-                disabled={busy}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </label>
+            {actionConfig && (
+              <div className="ph-combined-window__field">
+                <PredefinedMessageField
+                  label={
+                    requiresReason
+                      ? "Change Reason"
+                      : "Change Reason (optional)"
+                  }
+                  options={getPredefinedMessages(actionConfig.messages)}
+                  value={reason}
+                  onChange={setReason}
+                  placeholder="Select a predefined reason or enter a custom message."
+                  minLength={requiresReason ? 5 : undefined}
+                  maxLength={1000}
+                  rows={2}
+                  disabled={busy}
+                  required={requiresReason}
+                />
+              </div>
+            )}
 
             <div className="ph-combined-window__actions">
-              {!currentPeriod && (
+              {activeAction && actionConfig && ActionIcon && (
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => void performAction("CREATE")}
+                  className={
+                    activeAction === "CLOSE" ||
+                    activeAction === "CHANGE_DEADLINE"
+                      ? "ph-combined-window__secondary"
+                      : undefined
+                  }
+                  disabled={
+                    busy || !reasonValid || (requiresDeadline && !deadlineValue)
+                  }
+                  onClick={() => void performAction(activeAction)}
                 >
-                  <CalendarClock size={15} />
-                  Create Closed Window
-                </button>
-              )}
+                  <ActionIcon size={15} />
 
-              {canOpen && (
-                <button
-                  type="button"
-                  disabled={busy || !deadlineValue}
-                  onClick={() => void performAction("OPEN")}
-                >
-                  <CheckCircle2 size={15} />
-                  Open Submissions
-                </button>
-              )}
-
-              {currentPeriod?.period_status === "OPEN" && (
-                <button
-                  type="button"
-                  className="ph-combined-window__secondary"
-                  disabled={busy}
-                  onClick={() => void performAction("CLOSE")}
-                >
-                  <LockKeyhole size={15} />
-                  Close Submissions
-                </button>
-              )}
-
-              {canReopen && (
-                <button
-                  type="button"
-                  disabled={busy || !deadlineValue || reason.trim().length < 5}
-                  onClick={() => void performAction("REOPEN")}
-                >
-                  <RotateCcw size={15} />
-                  Reopen Submissions
-                </button>
-              )}
-
-              {canChangeDeadline && (
-                <button
-                  type="button"
-                  className="ph-combined-window__secondary"
-                  disabled={busy || !deadlineValue || reason.trim().length < 5}
-                  onClick={() => void performAction("CHANGE_DEADLINE")}
-                >
-                  <CalendarClock size={15} />
-                  Change Deadline
+                  {busy ? "Processing..." : actionConfig.label}
                 </button>
               )}
             </div>

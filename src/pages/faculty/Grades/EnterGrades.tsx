@@ -26,7 +26,8 @@ import {
 import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { api } from "../../../services/api";
-
+import PredefinedMessageField from "../../../components/PredefinedMessageField";
+import { getPredefinedMessages } from "../../../data/predefinedMessages";
 import "../../../styles/EnterGrades.css";
 
 const API_BASE_URL = `${api.baseUrl}/api/faculty/classes`;
@@ -385,6 +386,14 @@ interface ModernGradeCategoryPreview {
   state: string;
   category_percentage: ModernGradePercent | null;
   contribution_percent_points: ModernGradePercent | null;
+
+  pending_count?: number;
+
+  sessions?: {
+    meeting_id: number;
+    meeting_date: string;
+    attendance_status: AttendanceStatus;
+  }[];
 }
 
 interface ModernGradePreviewResponse {
@@ -504,10 +513,17 @@ function AssessmentScoreCell({
   const savingRef = useRef(false);
   const version = score?.record_version ?? null;
 
+  const naDialogRef = useRef<HTMLDialogElement>(null);
+  const [naReason, setNaReason] = useState("");
+
   useEffect(() => {
     setValue(storedValue);
     setMessage("");
     setError("");
+
+    if (naDialogRef.current?.open) {
+      naDialogRef.current.close();
+    }
   }, [storedValue, version, score?.score_status]);
 
   const save = async (
@@ -574,7 +590,9 @@ function AssessmentScoreCell({
   };
 
   const commitValue = () => {
-    if (!canEdit || savingRef.current) return;
+    if (!canEdit || savingRef.current || naDialogRef.current?.open) {
+      return;
+    }
     const trimmed = value.trim();
     // Simply focusing a saved N/A cell must not clear its recorded reason.
     if (!trimmed && score?.score_status === "NOT_APPLICABLE") return;
@@ -650,20 +668,15 @@ function AssessmentScoreCell({
           disabled={busy}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            const previousReason =
+            if (!canEdit || savingRef.current) return;
+
+            setNaReason(
               score?.score_status === "NOT_APPLICABLE"
                 ? (score.not_applicable_reason ?? "")
-                : "";
-            const reason = window.prompt(
-              "Reason for N/A (required):",
-              previousReason,
+                : "",
             );
-            if (reason === null) return;
-            if (!reason.trim() || reason.trim().length > 2000) {
-              setError("N/A requires a reason of 1–2000 characters.");
-              return;
-            }
-            void save("NOT_APPLICABLE", null, reason.trim());
+
+            naDialogRef.current?.showModal();
           }}
         >
           N/A
@@ -681,6 +694,86 @@ function AssessmentScoreCell({
           Clear
         </button>
       </div>
+      <dialog
+        ref={naDialogRef}
+        className="faculty-inc-modal faculty-assessment-na-dialog"
+        aria-label="Assessment Not Applicable"
+      >
+        <header className="faculty-inc-modal__header">
+          <div>
+            <span>Assessment Score</span>
+            <h2>Mark Assessment as N/A</h2>
+            <p>
+              {studentNumber} · {assessment.header_name}
+            </p>
+          </div>
+        </header>
+
+        <div className="faculty-assessment-na-body">
+          <div className="faculty-assessment-na-notice">
+            <AlertCircle size={17} />
+
+            <p>
+              Marking an assessment as N/A excludes it from the student's
+              applicable assessment calculation. Select a reason that accurately
+              reflects the student's circumstances.
+            </p>
+          </div>
+
+          <PredefinedMessageField
+            label="Reason for N/A"
+            options={getPredefinedMessages("assessmentNotApplicableReasons")}
+            value={naReason}
+            onChange={setNaReason}
+            placeholder="Select a predefined reason or enter a custom reason."
+            minLength={1}
+            maxLength={2000}
+            rows={3}
+            disabled={busy}
+            required
+          />
+        </div>
+
+        <footer className="faculty-inc-modal__footer">
+          <button
+            type="button"
+            className="faculty-inc-modal__cancel"
+            disabled={busy}
+            onClick={() => naDialogRef.current?.close()}
+          >
+            Cancel
+          </button>
+
+          <button
+            type="button"
+            className="faculty-inc-modal__submit"
+            disabled={
+              busy ||
+              !canEdit ||
+              !naReason.trim() ||
+              naReason.trim().length > 2000
+            }
+            onClick={() => {
+              const reason = naReason.trim();
+
+              if (
+                !canEdit ||
+                savingRef.current ||
+                !reason ||
+                reason.length > 2000
+              ) {
+                return;
+              }
+
+              void save("NOT_APPLICABLE", null, reason);
+              naDialogRef.current?.close();
+            }}
+          >
+            <Save size={15} />
+            Confirm N/A
+          </button>
+        </footer>
+      </dialog>
       {error && (
         <small
           role="alert"
@@ -1729,6 +1822,9 @@ function AttendanceRegister({
               onChange={(event) => {
                 setTerm(event.target.value as AssessmentTerm);
                 setSelectedMeetingId(null);
+                setHeldReason("");
+                setHeldError("");
+                setHeldSuccess("");
                 setCancelReason("");
                 setCancelError("");
                 setCancelSuccess("");
@@ -1753,6 +1849,9 @@ function AttendanceRegister({
               }
               onChange={(event) => {
                 setSelectedMeetingId(Number(event.target.value));
+                setHeldReason("");
+                setHeldError("");
+                setHeldSuccess("");
                 setCancelReason("");
                 setCancelError("");
                 setCancelSuccess("");
@@ -1862,18 +1961,18 @@ function AttendanceRegister({
             />
           </label>
 
-          <label className="faculty-gradebook-filter">
-            <span>Meeting Notes (optional)</span>
-            <input
-              type="text"
-              className="faculty-grade-input"
-              maxLength={2000}
-              value={meetingNotes}
-              disabled={createMeetingBusy}
-              onChange={(event) => setMeetingNotes(event.target.value)}
-              placeholder="Class meeting notes"
-            />
-          </label>
+          <PredefinedMessageField
+            className="faculty-gradebook-filter faculty-attendance-meeting-notes ptc-attendance-message"
+            label="Meeting Notes (optional)"
+            options={getPredefinedMessages("attendanceMeetingNotes")}
+            value={meetingNotes}
+            onChange={setMeetingNotes}
+            placeholder="Select meeting notes or enter a custom message."
+            maxLength={2000}
+            rows={2}
+            disabled={createMeetingBusy}
+            showCharacterCount={false}
+          />
 
           <button
             type="submit"
@@ -1901,22 +2000,23 @@ function AttendanceRegister({
         <div className="faculty-gradebook-table-meta">
           <strong>Meeting Status: Scheduled</strong>
 
-          <label className="faculty-gradebook-filter">
-            <span>Reason for marking Held</span>
-
-            <input
-              type="text"
-              className="faculty-grade-input"
-              maxLength={1000}
-              value={heldReason}
-              placeholder="Class completed as scheduled"
-              disabled={!canMarkHeld}
-              onChange={(event) => {
-                setHeldReason(event.target.value);
-                setHeldError("");
-              }}
-            />
-          </label>
+          <PredefinedMessageField
+            className="faculty-gradebook-filter ptc-attendance-message"
+            label="Reason for marking Held"
+            options={getPredefinedMessages("attendanceHeldReasons")}
+            value={heldReason}
+            onChange={(value) => {
+              setHeldReason(value);
+              setHeldError("");
+            }}
+            placeholder="Select a reason for marking the meeting Held."
+            minLength={5}
+            maxLength={1000}
+            rows={2}
+            disabled={!canMarkHeld}
+            showCharacterCount={false}
+            required
+          />
 
           <button
             type="button"
@@ -1943,21 +2043,23 @@ function AttendanceRegister({
               submission. Saved attendance and Held meetings cannot be deleted.
             </small>
           </div>
-          <label className="faculty-gradebook-filter">
-            <span>Cancellation Reason</span>
-            <input
-              type="text"
-              className="faculty-grade-input"
-              value={cancelReason}
-              maxLength={500}
-              placeholder="Example: Class was cancelled"
-              disabled={!canCancelMeeting}
-              onChange={(event) => {
-                setCancelReason(event.target.value);
-                setCancelError("");
-              }}
-            />
-          </label>
+          <PredefinedMessageField
+            className="faculty-gradebook-filter ptc-attendance-message"
+            label="Cancellation Reason"
+            options={getPredefinedMessages("attendanceCancellationReasons")}
+            value={cancelReason}
+            onChange={(value) => {
+              setCancelReason(value);
+              setCancelError("");
+            }}
+            placeholder="Select a cancellation reason."
+            minLength={5}
+            maxLength={500}
+            rows={2}
+            disabled={!canCancelMeeting}
+            showCharacterCount={false}
+            required
+          />
           <button
             type="button"
             className="faculty-grade-header-button faculty-attendance-cancel__button"
@@ -2120,11 +2222,23 @@ function AttendanceRegister({
                         aria-label={`Attendance status for ${student.student_name}`}
                         value={draft?.status ?? "PENDING"}
                         disabled={!editable}
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          const nextStatus = event.target
+                            .value as AttendanceStatus;
+
+                          if (nextStatus === draft?.status) {
+                            return;
+                          }
+
                           updateDraft(student.enrollment_subject_id, {
-                            status: event.target.value as AttendanceStatus,
-                          })
-                        }
+                            status: nextStatus,
+                            reason:
+                              nextStatus ===
+                              student.attendance.attendance_status
+                                ? (student.attendance.status_reason ?? "")
+                                : "",
+                          });
+                        }}
                       >
                         <option value="PENDING">Pending</option>
                         <option value="PRESENT">Present</option>
@@ -2137,17 +2251,26 @@ function AttendanceRegister({
 
                     <td>
                       {reasonRequired ? (
-                        <input
-                          className="faculty-grade-input"
+                        <PredefinedMessageField
+                          className="ptc-attendance-message ptc-attendance-row-message"
+                          label={`Attendance reason for ${student.student_name}`}
+                          options={getPredefinedMessages(
+                            draft?.status === "EXCUSED"
+                              ? "attendanceExcusedReasons"
+                              : "attendanceNotApplicableReasons",
+                          )}
                           value={draft?.reason ?? ""}
-                          maxLength={1000}
-                          disabled={!editable}
-                          placeholder="Required reason"
-                          onChange={(event) =>
+                          onChange={(value) =>
                             updateDraft(student.enrollment_subject_id, {
-                              reason: event.target.value,
+                              reason: value,
                             })
                           }
+                          placeholder="Select or enter a reason."
+                          maxLength={1000}
+                          rows={2}
+                          disabled={!editable}
+                          showCharacterCount={false}
+                          required
                         />
                       ) : (
                         <span>—</span>
@@ -2498,20 +2621,22 @@ function IncCompletionScore({
           />
         </label>
 
-        <label>
-          Completion Score Reason
-          <textarea
-            rows={2}
-            maxLength={1000}
-            value={reason}
-            placeholder="Document the completed assessment and recorded score."
-            onChange={(event) => {
-              setReason(event.target.value);
-              setValidated(null);
-              setError("");
-            }}
-          />
-        </label>
+        <PredefinedMessageField
+          label="Completion Score Reason"
+          options={getPredefinedMessages("incCompletionScoreReasons")}
+          value={reason}
+          onChange={(value) => {
+            setReason(value);
+            setValidated(null);
+            setError("");
+          }}
+          placeholder="Select a reason for recording the completion score."
+          minLength={10}
+          maxLength={1000}
+          rows={2}
+          disabled={busy || !canEdit}
+          required
+        />
 
         <div className="faculty-inc-claim-actions">
           <button
@@ -3107,23 +3232,22 @@ function IncReplacementPreview({
         <div className="faculty-inc-claim-form">
           <strong>Submit Replacement Grade</strong>
 
-          <label>
-            Submission Reason
-            <textarea
-              rows={3}
-              maxLength={1000}
-              value={submissionReason}
-              disabled={busy || submissionBusy || commitAttempted}
-              onChange={(event) => {
-                setSubmissionReason(event.target.value);
-                setValidatedSubmission(null);
-                setSubmissionError("");
-              }}
-              placeholder="Document the completed requirements and reason for submitting the replacement grade."
-            />
-          </label>
-
-          <small>{reason.length}/1000 characters · Minimum 10</small>
+          <PredefinedMessageField
+            label="Submission Reason"
+            options={getPredefinedMessages("incReplacementSubmissionReasons")}
+            value={submissionReason}
+            onChange={(value) => {
+              setSubmissionReason(value);
+              setValidatedSubmission(null);
+              setSubmissionError("");
+            }}
+            placeholder="Select a reason for submitting the replacement grade."
+            minLength={10}
+            maxLength={1000}
+            rows={3}
+            disabled={busy || submissionBusy || commitAttempted}
+            required
+          />
 
           <div className="faculty-inc-claim-actions">
             <button
@@ -3561,40 +3685,44 @@ function IncCompletionPanel({
                     />
                   </label>
 
-                  <label>
-                    Completion Reason
-                    <textarea
-                      value={completionReason}
-                      onChange={(event) => {
-                        setCompletionReason(event.target.value);
-                        setValidatedClaim(null);
-                      }}
-                      placeholder="Describe the completed academic requirements."
-                      maxLength={500}
-                      rows={3}
-                      required
-                    />
-                  </label>
+                  <PredefinedMessageField
+                    label="Completion Reason"
+                    options={getPredefinedMessages("incCompletionReasons")}
+                    value={completionReason}
+                    onChange={(value) => {
+                      setCompletionReason(value);
+                      setValidatedClaim(null);
+                      setClaimError("");
+                    }}
+                    placeholder="Select the completed academic requirement."
+                    minLength={10}
+                    maxLength={500}
+                    rows={3}
+                    disabled={claimBusy}
+                    required
+                  />
 
-                  <small>{completionReason.trim().length}/500 characters</small>
-
-                  <label>
-                    Supporting Evidence
-                    <textarea
-                      value={completionEvidence}
-                      onChange={(event) => {
-                        setCompletionEvidence(event.target.value);
-                        setValidatedClaim(null);
-                      }}
-                      placeholder="Describe the evidence confirming completion of the outstanding requirements."
-                      maxLength={4000}
-                      rows={4}
-                      required
-                    />
-                  </label>
+                  <PredefinedMessageField
+                    label="Supporting Evidence"
+                    options={getPredefinedMessages("incCompletionEvidence")}
+                    value={completionEvidence}
+                    onChange={(value) => {
+                      setCompletionEvidence(value);
+                      setValidatedClaim(null);
+                      setClaimError("");
+                    }}
+                    placeholder="Select the available supporting evidence."
+                    minLength={10}
+                    maxLength={4000}
+                    rows={4}
+                    disabled={claimBusy}
+                    required
+                  />
 
                   <small>
-                    {completionEvidence.trim().length}/4000 characters
+                    Select only evidence that is actually available. Include
+                    specific assessment details or document references when
+                    necessary.
                   </small>
 
                   <div className="faculty-inc-claim-actions">
@@ -3713,13 +3841,153 @@ function IncCompletionPanel({
   );
 }
 
+// Generate evidence from saved gradebook records
+function generateSpecialOutcomeEvidence(
+  preview: ModernGradePreviewResponse | null,
+): Record<SpecialOutcomeType, string> {
+  const empty = {
+    INCOMPLETE: "",
+    UNOFFICIAL_DROP: "",
+  };
+
+  if (!preview?.success) {
+    return empty;
+  }
+
+  const incDetails: string[] = [];
+  const udDetails: string[] = [];
+
+  let totalPendingAssessments = 0;
+  let totalAbsences = 0;
+
+  for (const term of ["MIDTERM", "FINAL_TERM"] as const) {
+    const termPreview = preview.terms[term];
+
+    if (!termPreview || !Array.isArray(termPreview.categories)) {
+      return empty;
+    }
+
+    const termLabel = term === "MIDTERM" ? "Midterm" : "Final Term";
+
+    const assessmentCategories = termPreview.categories.filter(
+      (category) => category.category_code !== "ATTENDANCE",
+    );
+
+    if (
+      assessmentCategories.some(
+        (category) =>
+          typeof category.pending_count !== "number" ||
+          !Number.isSafeInteger(category.pending_count) ||
+          category.pending_count < 0,
+      )
+    ) {
+      return empty;
+    }
+
+    const pendingAssessments = assessmentCategories.reduce(
+      (total, category) => total + (category.pending_count ?? 0),
+      0,
+    );
+
+    const attendance = termPreview.categories.find(
+      (category) => category.category_code === "ATTENDANCE",
+    );
+
+    if (!attendance || !Array.isArray(attendance.sessions)) {
+      return empty;
+    }
+
+    const sessions = attendance.sessions;
+
+    const attended = sessions.filter(
+      (session) =>
+        session.attendance_status === "PRESENT" ||
+        session.attendance_status === "LATE",
+    ).length;
+
+    const absences = sessions.filter(
+      (session) => session.attendance_status === "ABSENT",
+    );
+
+    const excused = sessions.filter(
+      (session) => session.attendance_status === "EXCUSED",
+    ).length;
+
+    const notApplicable = sessions.filter(
+      (session) => session.attendance_status === "NOT_APPLICABLE",
+    ).length;
+
+    const pendingAttendance = sessions.filter(
+      (session) => session.attendance_status === "PENDING",
+    ).length;
+
+    totalPendingAssessments += pendingAssessments;
+    totalAbsences += absences.length;
+
+    const attendanceSummary =
+      `${sessions.length} held meeting(s), ` +
+      `${attended} present or late, ` +
+      `${absences.length} absent, ` +
+      `${excused} excused, ` +
+      `${notApplicable} N/A, and ` +
+      `${pendingAttendance} pending attendance entry/entries.`;
+
+    incDetails.push(
+      `${termLabel}: ${pendingAssessments} outstanding ` +
+        `assessment(s). Calculation status: ` +
+        `${termPreview.state.replaceAll("_", " ")}. ` +
+        `Attendance: ${attendanceSummary}`,
+    );
+
+    const absenceDates = absences
+      .slice(0, 8)
+      .map(
+        (session) => `${session.meeting_date} (Meeting #${session.meeting_id})`,
+      )
+      .join(", ");
+
+    const remainingAbsences = Math.max(0, absences.length - 8);
+
+    udDetails.push(
+      `${termLabel}: ${attendanceSummary}` +
+        (absenceDates ? ` Recorded absence dates: ${absenceDates}.` : "") +
+        (remainingAbsences > 0
+          ? ` ${remainingAbsences} additional absence(s) ` +
+            "are recorded in the attendance register."
+          : ""),
+    );
+  }
+
+  return {
+    INCOMPLETE:
+      totalPendingAssessments > 0
+        ? [
+            `Saved gradebook records show ${totalPendingAssessments} ` +
+              "outstanding assessment requirement(s).",
+            ...incDetails,
+          ].join("\n")
+        : "",
+
+    UNOFFICIAL_DROP:
+      totalAbsences > 0
+        ? [
+            `Saved attendance records show ${totalAbsences} absence(s).`,
+            ...udDetails,
+          ].join("\n")
+        : "",
+  };
+}
 function SpecialOutcomeSubmission({
   offeringId,
   student,
+  pendingRequirements,
+  generatedEvidence,
   onSubmitted,
 }: {
   offeringId: number;
   student: GradebookStudent;
+  pendingRequirements: string;
+  generatedEvidence: Record<SpecialOutcomeType, string>;
   onSubmitted: () => void;
 }) {
   const navigate = useNavigate();
@@ -3727,8 +3995,17 @@ function SpecialOutcomeSubmission({
   const [type, setType] = useState<SpecialOutcomeType>("INCOMPLETE");
 
   const [reason, setReason] = useState("");
-  const [missingRequirements, setMissingRequirements] = useState("");
-  const [evidence, setEvidence] = useState("");
+  const [missingRequirementsOverride, setMissingRequirements] = useState<
+    string | null
+  >(null);
+
+  const missingRequirements =
+    missingRequirementsOverride ?? pendingRequirements;
+  const [evidenceOverride, setEvidence] = useState<string | null>(null);
+
+  const suggestedEvidence = generatedEvidence[type];
+
+  const evidence = evidenceOverride ?? suggestedEvidence;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -3881,9 +4158,16 @@ function SpecialOutcomeSubmission({
             value={type}
             disabled={busy}
             onChange={(event) => {
-              setType(event.target.value as SpecialOutcomeType);
-              setError("");
-              setSuccess("");
+              const nextType = event.target.value as SpecialOutcomeType;
+
+              if (nextType !== type) {
+                setType(nextType);
+                setReason("");
+                setMissingRequirements(null);
+                setEvidence(null);
+                setError("");
+                setSuccess("");
+              }
             }}
           >
             <option value="INCOMPLETE">INC — 4.00</option>
@@ -3892,49 +4176,104 @@ function SpecialOutcomeSubmission({
           </select>
         </label>
 
-        <label className="faculty-gradebook-filter">
-          <span>Outcome reason (10–500 characters)</span>
-
-          <textarea
-            className="faculty-grade-input"
-            rows={3}
-            maxLength={500}
-            value={reason}
-            disabled={busy}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Explain why the special outcome is necessary"
-          />
-        </label>
+        <PredefinedMessageField
+          label="Outcome reason (10–500 characters)"
+          options={getPredefinedMessages(
+            type === "INCOMPLETE" ? "incReasons" : "udReasons",
+          )}
+          value={reason}
+          onChange={setReason}
+          placeholder="Select a predefined reason or enter a custom reason."
+          minLength={10}
+          maxLength={500}
+          rows={3}
+          disabled={busy}
+          required
+        />
 
         {type === "INCOMPLETE" && (
+          <div className="faculty-gradebook-filter">
+            <label className="faculty-gradebook-filter">
+              <span>Missing requirements (10–2000 characters)</span>
+
+              <textarea
+                className="faculty-grade-input"
+                rows={3}
+                maxLength={2000}
+                value={missingRequirements}
+                disabled={busy}
+                onChange={(event) => setMissingRequirements(event.target.value)}
+                placeholder="Outstanding assessments will appear here automatically."
+              />
+            </label>
+
+            <small>
+              {pendingRequirements
+                ? "Generated from the student's pending assessment records."
+                : "No pending assessments are currently available."}
+            </small>
+
+            {pendingRequirements.length > 2000 && (
+              <small role="alert">
+                The generated list exceeds 2000 characters. Please shorten it
+                while retaining the outstanding assessment requirements.
+              </small>
+            )}
+
+            {missingRequirementsOverride !== null && (
+              <button
+                type="button"
+                className="faculty-grade-header-button"
+                disabled={busy || !pendingRequirements}
+                onClick={() => setMissingRequirements(null)}
+              >
+                <RotateCcw size={14} />
+                Use Current Pending Assessments
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="faculty-gradebook-filter">
           <label className="faculty-gradebook-filter">
-            <span>Missing requirements (10–2000 characters)</span>
+            <span>Evidence summary (20–2000 characters)</span>
 
             <textarea
               className="faculty-grade-input"
-              rows={3}
+              rows={5}
               maxLength={2000}
-              value={missingRequirements}
+              value={evidence}
               disabled={busy}
-              onChange={(event) => setMissingRequirements(event.target.value)}
-              placeholder="List specific unfinished Final Term requirements"
+              onChange={(event) => setEvidence(event.target.value)}
+              placeholder="Supporting evidence will appear here automatically."
             />
           </label>
-        )}
 
-        <label className="faculty-gradebook-filter">
-          <span>Evidence summary (20–2000 characters)</span>
+          <small>
+            {suggestedEvidence
+              ? "Generated from the student's saved assessment and attendance records. Review before submitting."
+              : "No matching gradebook evidence is currently available."}
+          </small>
 
-          <textarea
-            className="faculty-grade-input"
-            rows={3}
-            maxLength={2000}
-            value={evidence}
-            disabled={busy}
-            onChange={(event) => setEvidence(event.target.value)}
-            placeholder="Describe the assessment and attendance evidence on record"
-          />
-        </label>
+          {evidenceOverride !== null && (
+            <button
+              type="button"
+              className="faculty-grade-header-button"
+              disabled={busy || !suggestedEvidence}
+              onClick={() => setEvidence(null)}
+            >
+              <RotateCcw size={14} />
+              Use Current Gradebook Evidence
+            </button>
+          )}
+
+          {evidence.length > 2000 && (
+            <small role="alert">
+              Shorten the evidence summary to 2000 characters while retaining
+              the relevant supporting details.
+            </small>
+          )}
+        </div>
 
         <button
           type="button"
@@ -3983,10 +4322,14 @@ function ReturnedSpecialOutcomeResubmission({
   student,
   previous,
   original,
+  pendingRequirements,
+  generatedEvidence,
   onSubmitted,
 }: {
   offeringId: number;
   student: GradebookStudent;
+  pendingRequirements: string;
+  generatedEvidence: Record<SpecialOutcomeType, string>;
   previous: NonNullable<LatestCombinedSubmissionResponse["latest_submission"]>;
   original: ReturnedSpecialEvidence;
   onSubmitted: (newSubmissionId: string) => void;
@@ -3996,6 +4339,7 @@ function ReturnedSpecialOutcomeResubmission({
   const [reason, setReason] = useState(original.outcome_reason);
   const [missing, setMissing] = useState(original.missing_requirements ?? "");
   const [evidence, setEvidence] = useState(original.evidence_summary);
+  const suggestedEvidence = generatedEvidence[original.outcome_type];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -4148,46 +4492,98 @@ function ReturnedSpecialOutcomeResubmission({
       )}
 
       <div className="faculty-gradebook-tools">
-        <label className="faculty-gradebook-filter">
-          <span>Outcome reason (10–500 characters)</span>
-
-          <textarea
-            className="faculty-grade-input"
-            rows={3}
-            maxLength={500}
-            disabled={busy}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </label>
+        <PredefinedMessageField
+          label="Outcome reason (10–500 characters)"
+          options={getPredefinedMessages(
+            original.outcome_type === "INCOMPLETE" ? "incReasons" : "udReasons",
+          )}
+          value={reason}
+          onChange={setReason}
+          placeholder="Select a predefined reason or revise the existing reason."
+          minLength={10}
+          maxLength={500}
+          rows={3}
+          disabled={busy}
+          required
+        />
 
         {original.outcome_type === "INCOMPLETE" && (
+          <div className="faculty-gradebook-filter">
+            <label className="faculty-gradebook-filter">
+              <span>Missing requirements (10–2000 characters)</span>
+
+              <textarea
+                className="faculty-grade-input"
+                rows={3}
+                maxLength={2000}
+                disabled={busy}
+                value={missing}
+                onChange={(event) => setMissing(event.target.value)}
+              />
+            </label>
+
+            <button
+              type="button"
+              className="faculty-grade-header-button"
+              disabled={
+                busy || !pendingRequirements || pendingRequirements === missing
+              }
+              onClick={() => setMissing(pendingRequirements)}
+            >
+              <RotateCcw size={14} />
+              Use Current Pending Assessments
+            </button>
+
+            <small>
+              Review the outstanding requirements before resubmitting.
+            </small>
+
+            {missing.length > 2000 && (
+              <small role="alert">
+                Shorten the generated requirements to 2000 characters.
+              </small>
+            )}
+          </div>
+        )}
+
+        <div className="faculty-gradebook-filter">
           <label className="faculty-gradebook-filter">
-            <span>Missing requirements (10–2000 characters)</span>
+            <span>Evidence summary (20–2000 characters)</span>
 
             <textarea
               className="faculty-grade-input"
-              rows={3}
+              rows={5}
               maxLength={2000}
               disabled={busy}
-              value={missing}
-              onChange={(event) => setMissing(event.target.value)}
+              value={evidence}
+              onChange={(event) => setEvidence(event.target.value)}
             />
           </label>
-        )}
 
-        <label className="faculty-gradebook-filter">
-          <span>Evidence summary (20–2000 characters)</span>
+          <button
+            type="button"
+            className="faculty-grade-header-button"
+            disabled={
+              busy || !suggestedEvidence || suggestedEvidence === evidence
+            }
+            onClick={() => setEvidence(suggestedEvidence)}
+          >
+            <RotateCcw size={14} />
+            Use Current Gradebook Evidence
+          </button>
 
-          <textarea
-            className="faculty-grade-input"
-            rows={3}
-            maxLength={2000}
-            disabled={busy}
-            value={evidence}
-            onChange={(event) => setEvidence(event.target.value)}
-          />
-        </label>
+          <small>
+            {suggestedEvidence
+              ? "Review the generated evidence before resubmitting."
+              : "No matching gradebook evidence is currently available."}
+          </small>
+
+          {evidence.length > 2000 && (
+            <small role="alert">
+              Shorten the evidence summary to 2000 characters.
+            </small>
+          )}
+        </div>
 
         <button
           type="button"
@@ -5384,6 +5780,7 @@ export default function EnterGrades() {
   const midtermAssessmentColumns = termAssessmentColumns.filter(
     (column) => column.term === "MIDTERM",
   );
+
   const finalTermAssessmentColumns = termAssessmentColumns.filter(
     (column) => column.term === "FINAL_TERM",
   );
@@ -5414,6 +5811,96 @@ export default function EnterGrades() {
     );
   }, [modernGradebook, selectedOfferingId, students]);
 
+  // Generate INC requirements from pending assessments
+
+  const pendingIncRequirements = useMemo(() => {
+    if (
+      previewStudentId === null ||
+      modernGradebookLoading ||
+      modernGradebookError
+    ) {
+      return "";
+    }
+
+    const rosterStudent =
+      modernStudentByEnrollmentSubject.get(previewStudentId);
+
+    if (!rosterStudent?.is_current_enrolled) {
+      return "";
+    }
+
+    return (["MIDTERM", "FINAL_TERM"] as const)
+      .flatMap((term) => {
+        const pending = termAssessmentColumns.flatMap((column) => {
+          if (column.term !== term || !column.assessment) {
+            return [];
+          }
+
+          const assessment = column.assessment;
+
+          const score =
+            rosterStudent.scores_by_assessment_id[
+              String(assessment.assessment_id)
+            ];
+
+          const status = score?.score_status ?? "PENDING";
+
+          if (status !== "PENDING") {
+            return [];
+          }
+
+          return [
+            `${column.category.category_name} — ${assessment.header_name}`,
+          ];
+        });
+
+        if (pending.length === 0) {
+          return [];
+        }
+
+        const termLabel = term === "MIDTERM" ? "Midterm" : "Final Term";
+
+        return [`${termLabel}: ${pending.join("; ")}.`];
+      })
+      .join("\n");
+  }, [
+    previewStudentId,
+    modernGradebookLoading,
+    modernGradebookError,
+    modernStudentByEnrollmentSubject,
+    termAssessmentColumns,
+  ]);
+
+  // Evidence for the selected student
+  const generatedSpecialOutcomeEvidence = useMemo(() => {
+    if (
+      previewStudentId === null ||
+      modernGradebookLoading ||
+      modernGradebookError ||
+      modernPreviewLoading ||
+      modernPreviewError ||
+      modernPreview?.offering_id !== selectedOfferingId ||
+      modernPreview?.student.enrollment_subject_id !== previewStudentId ||
+      !modernStudentByEnrollmentSubject.get(previewStudentId)
+        ?.is_current_enrolled
+    ) {
+      return {
+        INCOMPLETE: "",
+        UNOFFICIAL_DROP: "",
+      };
+    }
+
+    return generateSpecialOutcomeEvidence(modernPreview);
+  }, [
+    previewStudentId,
+    selectedOfferingId,
+    modernGradebookLoading,
+    modernGradebookError,
+    modernPreview,
+    modernPreviewLoading,
+    modernPreviewError,
+    modernStudentByEnrollmentSubject,
+  ]);
   const returnedSpecialSubmission =
     selectedClass?.offering_status === "Open" &&
     latestCombined?.offering_id === selectedOfferingId &&
@@ -7386,6 +7873,12 @@ export default function EnterGrades() {
                                       <ReturnedSpecialOutcomeResubmission
                                         key={`${selectedOfferingId}:${previewStudentId}:${returnedSpecialSubmission.previous.submission_id}`}
                                         offeringId={selectedOfferingId}
+                                        pendingRequirements={
+                                          pendingIncRequirements
+                                        }
+                                        generatedEvidence={
+                                          generatedSpecialOutcomeEvidence
+                                        }
                                         student={
                                           students.find(
                                             (student) =>
@@ -7535,6 +8028,10 @@ export default function EnterGrades() {
                                 <SpecialOutcomeSubmission
                                   key={`${selectedOfferingId}:${previewStudentId}`}
                                   offeringId={selectedOfferingId}
+                                  pendingRequirements={pendingIncRequirements}
+                                  generatedEvidence={
+                                    generatedSpecialOutcomeEvidence
+                                  }
                                   student={
                                     students.find(
                                       (student) =>
@@ -7662,7 +8159,6 @@ export default function EnterGrades() {
                     : "Select a class to manage attendance."}
                 </p>
               </div>
-
             </header>
             <section
               className="faculty-attendance-modal__schedule"
@@ -7964,21 +8460,22 @@ export default function EnterGrades() {
                           </label>
                         </div>
                       ) : (
-                        <label className="faculty-inc-modal__remarks">
-                          <span>
-                            Reason for Removal (required if scores exist)
-                          </span>
-                          <textarea
-                            value={assessmentRemovalReason}
-                            onChange={(event) =>
-                              setAssessmentRemovalReason(event.target.value)
-                            }
-                            maxLength={2000}
-                            rows={3}
-                            disabled={assessmentManagerBusy}
-                            placeholder="Explain why this assessment should be removed"
-                          />
-                        </label>
+                        <PredefinedMessageField
+                          className="faculty-assessment-removal-message"
+                          label="Reason for Removal (required if scores exist)"
+                          options={getPredefinedMessages(
+                            "assessmentRemovalReasons",
+                          )}
+                          value={assessmentRemovalReason}
+                          onChange={(value) => {
+                            setAssessmentRemovalReason(value);
+                            setAssessmentManagerError("");
+                          }}
+                          placeholder="Select a removal reason or enter a custom reason."
+                          maxLength={2000}
+                          rows={3}
+                          disabled={assessmentManagerBusy}
+                        />
                       )}
                     </>
                   )}

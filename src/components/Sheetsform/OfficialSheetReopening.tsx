@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiUrl } from "../../services/api";
 import { authService } from "../../services/auth.service";
+import PredefinedMessageField from "../PredefinedMessageField";
+import { getPredefinedMessages } from "../../data/predefinedMessages";
 
 type Status = "PENDING" | "APPROVED" | "REJECTED";
 type Decision = Exclude<Status, "PENDING">;
@@ -64,6 +66,9 @@ export default function OfficialSheetReopening({
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [reason, setReason] = useState("");
+  const [reviewDecision, setReviewDecision] = useState<Decision | "">("");
+
+  const reasonContextRef = useRef("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -122,6 +127,26 @@ export default function OfficialSheetReopening({
           throw new Error(value.message || "Could not load reopening status.");
         }
 
+        const currentPending = value.requests.find(
+          (request) => request.request_status === "PENDING",
+        );
+
+        const reasonContext = JSON.stringify([
+          role,
+          offeringId,
+          value.sheet_id,
+          value.sheet_version,
+          currentPending?.reopen_request_id ?? null,
+          currentPending?.record_version ?? null,
+        ]);
+
+        if (reasonContextRef.current !== reasonContext) {
+          reasonContextRef.current = reasonContext;
+
+          setReason("");
+          setReviewDecision("");
+        }
+
         setData(value as ReopenState);
 
         onPendingChange?.(
@@ -147,7 +172,7 @@ export default function OfficialSheetReopening({
     void load();
 
     return () => controller.abort();
-  }, [base, offeringId, refreshKey, reload, navigate, onPendingChange]);
+  }, [base, role, offeringId, refreshKey, reload, navigate, onPendingChange]);
 
   const why = reason.trim();
 
@@ -159,7 +184,7 @@ export default function OfficialSheetReopening({
     !disabled &&
     !loading &&
     !busy &&
-    (canRequest || canReview) &&
+    (canRequest || (canReview && reviewDecision !== "")) &&
     why.length >= 8 &&
     why.length <= 1000;
 
@@ -171,7 +196,7 @@ export default function OfficialSheetReopening({
       data.sheet_version === null ||
       (registrar
         ? !canRequest || decision !== undefined
-        : !canReview || !decision || !pending)
+        : !canReview || !decision || !pending || decision !== reviewDecision)
     ) {
       return;
     }
@@ -259,6 +284,7 @@ export default function OfficialSheetReopening({
       await send(false);
 
       setReason("");
+      setReviewDecision("");
 
       setNotice(
         registrar
@@ -355,20 +381,75 @@ export default function OfficialSheetReopening({
 
       {(canRequest || canReview) && (
         <>
-          <label className={fieldClass}>
-            <span>
-              {registrar ? "Reason for reopening" : "Reason for decision"}{" "}
-              (8–1000 characters)
-            </span>
+          {!registrar && (
+            <div className={fieldClass}>
+              <label
+                className="ptc-predefined-message"
+                htmlFor="official-sheet-reopening-decision"
+              >
+                <span className="ptc-predefined-message-label">
+                  Reopening Decision
+                  <span className="ptc-predefined-message-required">*</span>
+                </span>
 
-            <textarea
-              rows={3}
-              maxLength={1000}
-              value={reason}
-              disabled={disabled || busy}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
+                <select
+                  id="official-sheet-reopening-decision"
+                  className="ptc-predefined-message-select"
+                  value={reviewDecision}
+                  disabled={disabled || busy || loading}
+                  onChange={(event) => {
+                    setReviewDecision(event.target.value as Decision | "");
+                    setReason("");
+                    setActionError("");
+                  }}
+                >
+                  <option value="">Select a decision</option>
+                  <option value="APPROVED">Approve Reopening</option>
+                  <option value="REJECTED">Reject Request</option>
+                </select>
+              </label>
+            </div>
+          )}
+
+          {(registrar || reviewDecision !== "") && (
+            <div className={fieldClass}>
+              <PredefinedMessageField
+                label={
+                  registrar
+                    ? "Reason for Reopening"
+                    : reviewDecision === "APPROVED"
+                      ? "Approval Reason"
+                      : "Rejection Reason"
+                }
+                options={getPredefinedMessages(
+                  registrar
+                    ? "officialSheetReopeningReasons"
+                    : reviewDecision === "APPROVED"
+                      ? "officialSheetReopeningApprovalReasons"
+                      : "officialSheetReopeningRejectionReasons",
+                )}
+                value={reason}
+                onChange={(value) => {
+                  setReason(value);
+                  setActionError("");
+                }}
+                placeholder="Select a predefined reason or enter a custom message."
+                minLength={8}
+                maxLength={1000}
+                rows={3}
+                disabled={disabled || busy || loading}
+                required
+              />
+
+              <small>
+                {registrar
+                  ? "Select the reason that accurately describes why the official sheet needs reopening."
+                  : reviewDecision === "APPROVED"
+                    ? "Approval clears active submission evidence while preserving approved grades and audit history."
+                    : "Rejecting the request keeps the official sheet locked."}
+              </small>
+            </div>
+          )}
 
           <div
             style={{
@@ -379,31 +460,33 @@ export default function OfficialSheetReopening({
           >
             <button
               type="button"
-              className={buttonClass}
+              className={
+                !registrar && reviewDecision === "REJECTED"
+                  ? "program-head-return-button"
+                  : buttonClass
+              }
               disabled={!canAct}
-              onClick={() => void submit(registrar ? undefined : "APPROVED")}
+              onClick={() => {
+                if (registrar) {
+                  void submit();
+                } else if (reviewDecision) {
+                  void submit(reviewDecision);
+                }
+              }}
             >
               {busy
                 ? "Processing…"
                 : registrar
                   ? "Request Reopening"
-                  : "Approve Reopening"}
+                  : reviewDecision === "APPROVED"
+                    ? "Approve Reopening"
+                    : reviewDecision === "REJECTED"
+                      ? "Reject Request"
+                      : "Submit Decision"}
             </button>
-
-            {!registrar && (
-              <button
-                type="button"
-                className="program-head-return-button"
-                disabled={!canAct}
-                onClick={() => void submit("REJECTED")}
-              >
-                Reject Request
-              </button>
-            )}
           </div>
         </>
       )}
-
       <div>
         <button
           type="button"
