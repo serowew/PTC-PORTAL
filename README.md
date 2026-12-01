@@ -88,20 +88,14 @@ HOW TO RUN
 1. cd server
 2. npm install
 3. Create .env file (see .env.example)
-4. node seed.js
-5. node server.js
+4. npm start
+
 
 ### Frontend
 1. cd frontend
 2. npm install
 3. npm run dev
 
-## Test accounts
-| Email | Password | Role |
-|-------|----------|------|
-| admin@ptc.edu.ph | 1234 | admin |
-| student@ptc.edu.ph | 5678 | student |
-| faculty@ptc.edu.ph | 9012 | faculty |
 
 ## Note
 OTP emails use Ethereal (fake SMTP). Check terminal for preview URL after login.
@@ -123,7 +117,11 @@ ETHEREAL_PASS=your_ethereal_pass
 FRONTEND_URL=http://localhost:5173
 
 Academic WOrkflow 
-
+admission 
+student admit in school for enrollment
+registrar check student admission
+student account creation
+.
 Admin
     │
     ▼
