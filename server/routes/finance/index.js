@@ -3,8 +3,10 @@
 import express from "express";
 import db from "../../db.js";
 
+import unifastRouter from "./unifast.js";
 import ticketsRouter from "./tickets.js";
-
+import tuitionRouter from "./tuition.js";
+import assessmentRouter from "./assessment.js";
 const router = express.Router();
 
 // =====================================================
@@ -95,7 +97,15 @@ router.get("/dashboard", async (req, res) => {
 // Base URL:
 // /api/finance/tickets
 // =====================================================
-
 router.use("/tickets", ticketsRouter);
+
+// Tuition management routes
+router.use("/tuition", tuitionRouter);
+
+// UniFAST management
+router.use("/unifast", unifastRouter);
+
+// Tuition assessments
+router.use("/assessment", assessmentRouter);
 
 export default router;

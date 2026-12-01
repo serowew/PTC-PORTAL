@@ -5,6 +5,8 @@ import academicRoutes from "./academicRecords.js";
 import profileRoutes from "./profile.js";
 import documentRequestRoutes from "./documentRequests.js";
 import transactionRoutes from "./transactions.js";
+import unifastRoutes from "./unifast.js";
+import tuitionRoutes from "./tuition.js";
 
 console.log("✅ STUDENT INDEX ROUTER LOADED");
 console.log("✅ STUDENT ACADEMIC RECORD ROUTER REGISTERED");
@@ -18,5 +20,10 @@ router.use("/academic-records", academicRoutes);
 router.use("/profile", profileRoutes);
 router.use("/document-requests", documentRequestRoutes);
 router.use("/transactions", transactionRoutes);
+
+// UniFAST applications
+router.use("/unifast", unifastRoutes);
+
+router.use("/tuition", tuitionRoutes);
 
 export default router;

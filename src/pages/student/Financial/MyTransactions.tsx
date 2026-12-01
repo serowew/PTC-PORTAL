@@ -291,83 +291,80 @@ export default function MyTransactions() {
     }
   }, [isStudent, navigate]);
 
-  const loadTransactions = useCallback(
-    async () => {
-      if (!isStudent) return;
+  const loadTransactions = useCallback(async () => {
+    if (!isStudent) return;
 
-      setLoading(true);
+    setLoading(true);
 
-      setErrorMessage("");
+    setErrorMessage("");
 
-      try {
-        const [response, verificationResponse] = await Promise.all([
-          authService.authFetch(STUDENT_TRANSACTIONS_API, {
-            method: "GET",
-            headers: { Accept: "application/json" },
-          }),
-          authService.authFetch(STUDENT_MANUAL_PAYMENT_VERIFICATIONS_API, {
-            method: "GET",
-            headers: { Accept: "application/json" },
-          }),
-        ]);
+    try {
+      const [response, verificationResponse] = await Promise.all([
+        authService.authFetch(STUDENT_TRANSACTIONS_API, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+        }),
+        authService.authFetch(STUDENT_MANUAL_PAYMENT_VERIFICATIONS_API, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+        }),
+      ]);
 
-        if (response.status === 401 || verificationResponse.status === 401) {
-          authService.logout();
-          navigate("/login", { replace: true });
-          return;
-        }
-
-        if (response.status === 403 || verificationResponse.status === 403) {
-          navigate("/login", { replace: true });
-          return;
-        }
-
-        const data = (await response.json()) as TransactionsResponse;
-        const verificationData =
-          (await verificationResponse.json()) as StudentManualPaymentVerificationResponse;
-
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || "Unable to load your transactions.");
-        }
-
-        if (!verificationResponse.ok || !verificationData.success) {
-          throw new Error(
-            verificationData.message ||
-              "Unable to load your manual payment verification status.",
-          );
-        }
-
-        setStudent(data.student ?? null);
-        setSummary({
-          total: Number(data.summary?.total ?? 0),
-          pending_payment: Number(data.summary?.pending_payment ?? 0),
-          paid: Number(data.summary?.paid ?? 0),
-          cancelled: Number(data.summary?.cancelled ?? 0),
-          refunded: Number(data.summary?.refunded ?? 0),
-          total_outstanding: Number(data.summary?.total_outstanding ?? 0),
-          total_paid: Number(data.summary?.total_paid ?? 0),
-        });
-        setTransactions(
-          Array.isArray(data.transactions) ? data.transactions : [],
-        );
-        setManualVerifications(
-          Array.isArray(verificationData.verifications)
-            ? verificationData.verifications
-            : [],
-        );
-      } catch (error) {
-        console.error("LOAD STUDENT TRANSACTIONS ERROR:", error);
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : "Unable to load your transactions.",
-        );
-      } finally {
-        setLoading(false);
+      if (response.status === 401 || verificationResponse.status === 401) {
+        authService.logout();
+        navigate("/login", { replace: true });
+        return;
       }
-    },
-    [isStudent, navigate],
-  );
+
+      if (response.status === 403 || verificationResponse.status === 403) {
+        navigate("/login", { replace: true });
+        return;
+      }
+
+      const data = (await response.json()) as TransactionsResponse;
+      const verificationData =
+        (await verificationResponse.json()) as StudentManualPaymentVerificationResponse;
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to load your transactions.");
+      }
+
+      if (!verificationResponse.ok || !verificationData.success) {
+        throw new Error(
+          verificationData.message ||
+            "Unable to load your manual payment verification status.",
+        );
+      }
+
+      setStudent(data.student ?? null);
+      setSummary({
+        total: Number(data.summary?.total ?? 0),
+        pending_payment: Number(data.summary?.pending_payment ?? 0),
+        paid: Number(data.summary?.paid ?? 0),
+        cancelled: Number(data.summary?.cancelled ?? 0),
+        refunded: Number(data.summary?.refunded ?? 0),
+        total_outstanding: Number(data.summary?.total_outstanding ?? 0),
+        total_paid: Number(data.summary?.total_paid ?? 0),
+      });
+      setTransactions(
+        Array.isArray(data.transactions) ? data.transactions : [],
+      );
+      setManualVerifications(
+        Array.isArray(verificationData.verifications)
+          ? verificationData.verifications
+          : [],
+      );
+    } catch (error) {
+      console.error("LOAD STUDENT TRANSACTIONS ERROR:", error);
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to load your transactions.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [isStudent, navigate]);
 
   useEffect(() => {
     if (!isStudent) return;
@@ -475,11 +472,21 @@ export default function MyTransactions() {
                 </div>
               )}
             </div>
-
           </div>
         </section>
 
         <section className="my-transactions__summary-grid">
+          <div className="my-transactions__tuition-navigation">
+            <button
+              type="button"
+              className="my-transactions__tuition-button"
+              onClick={() => navigate("/student/tuition")}
+            >
+              <GraduationCap size={17} aria-hidden="true" />
+              Tuition and Assessment
+            </button>
+          </div>
+
           <SummaryCard
             title="Total Transactions"
             value={summary.total}
@@ -525,7 +532,6 @@ export default function MyTransactions() {
                 {filteredTransactions.length === 1 ? "" : "s"} shown
               </p>
             </div>
-
           </div>
 
           <div className="my-transactions__filters">

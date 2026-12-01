@@ -657,7 +657,7 @@ export default function LoginForm() {
                   type="button"
                   className={styles.devBtn}
                   disabled={loading}
-                  onClick={() => handleDevLogin("26BSIT-0031")}
+                  onClick={() => handleDevLogin("26BSIT-0032 ")}
                 >
                   Login as Student
                 </button>

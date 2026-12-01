@@ -44,6 +44,8 @@ import SettingUser from "../pages/student/Settings/Usermanagement";
 import AnnouncementS from "../pages/student/announcement/Announcement";
 import AnnouncementDetailsS from "../pages/student/announcement/AnnouncementDetailsS";
 
+import StudentTuition from "../pages/student/Financial/StudentTuition";
+
 // Faculty pages
 import FacultyDashboard from "../pages/faculty/FacultyDashboard";
 import FacultyProfile from "../pages/faculty/Profile";
@@ -368,6 +370,11 @@ export default function AppRoutes() {
         <Route
           path="/student/transactions"
           element={<StudentRoute element={<MyTransactions />} />}
+        />
+
+        <Route
+          path="/student/tuition"
+          element={<StudentRoute element={<StudentTuition />} />}
         />
         {/* ── Student: Settings ── */}
         <Route

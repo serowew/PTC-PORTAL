@@ -1,6 +1,7 @@
 import express from "express";
 import db from "../../db.js";
 
+import { reserveFinanceReceipt } from "../../services/financeReceiptRegistry.service.js";
 const router = express.Router();
 
 const ALLOWED_PAYMENT_METHODS = new Set(["Cash", "GCash", "Bank", "Online"]);
@@ -2328,7 +2329,10 @@ router.patch("/:ticketNumber/pay", async (req, res) => {
   // RECEIPT NUMBER
   // ==========================================================
 
-  const receiptNumber = cleanRequiredText(req.body?.receipt_number, 50);
+  const receiptNumber =
+    typeof req.body?.receipt_number === "string"
+      ? req.body.receipt_number.trim()
+      : "";
 
   if (!receiptNumber) {
     return res.status(400).json({
@@ -2337,7 +2341,15 @@ router.patch("/:ticketNumber/pay", async (req, res) => {
       message: "Receipt number is required.",
     });
   }
+  if (receiptNumber.length > 50) {
+    return res.status(400).json({
+      success: false,
 
+      code: "INVALID_RECEIPT_NUMBER",
+
+      message: "Receipt number must not exceed 50 characters.",
+    });
+  }
   // ==========================================================
   // AMOUNT PAID
   // ==========================================================
@@ -2680,6 +2692,12 @@ router.patch("/:ticketNumber/pay", async (req, res) => {
         ? "Not Applicable"
         : "Ready for Processing";
 
+    // Reserve the shared receipt number
+    await reserveFinanceReceipt(connection, {
+      receiptNumber,
+      sourceType: "Service Ticket",
+      sourceId: Number(ticket.ticket_id),
+    });
     // ========================================================
     // 10. MARK PAYMENT AS PAID
     // ========================================================
@@ -2835,22 +2853,43 @@ router.patch("/:ticketNumber/pay", async (req, res) => {
         await connection.rollback();
       } catch (rollbackError) {
         console.error("FINANCE PAYMENT ROLLBACK ERROR:", rollbackError);
+
+        connection.destroy();
+        connection = null;
       }
     }
 
     console.error("FINANCE PAYMENT ERROR:", error);
 
-    if (error?.code === "ER_DUP_ENTRY") {
+    if (
+      error?.code === "ER_DUP_ENTRY" ||
+      error?.code === "DUPLICATE_RECEIPT_NUMBER"
+    ) {
       return res.status(409).json({
         success: false,
 
         code: "DUPLICATE_RECEIPT_NUMBER",
 
         message:
-          "That receipt number is already connected to another Finance transaction.",
+          "That receipt number or financial source has already been registered.",
+      });
+    }
+    if ([400, 403].includes(error?.status)) {
+      return res.status(error.status).json({
+        success: false,
+        code: error.code,
+        message: error.message,
       });
     }
 
+    if (["ER_LOCK_DEADLOCK", "ER_LOCK_WAIT_TIMEOUT"].includes(error?.code)) {
+      return res.status(409).json({
+        success: false,
+        code: "FINANCE_PAYMENT_RETRY",
+        message:
+          "The financial records are temporarily busy. Please reload and retry.",
+      });
+    }
     return res.status(500).json({
       success: false,
 

@@ -18,6 +18,10 @@ import {
 
 import DashboardLayout from "../../components/Layout/DashboardLayout";
 import { authService } from "../../services/auth.service";
+import FinanceTuitionSummary from "./FinanceTuitionSummary";
+import FinanceUniFASTReport from "./FinanceUniFASTReport";
+import FinanceStudentBalanceReport from "./FinanceStudentBalanceReport";
+import FinanceAdditionalServiceReport from "./FinanceAdditionalServiceReport";
 import { api } from "../../services/api";
 import "../../styles/FinanceReports.css";
 
@@ -146,6 +150,14 @@ function workflowLabel(value: string) {
 export default function FinanceReports() {
   const navigate = useNavigate();
 
+  const [reportView, setReportView] = useState<
+    | "tuition"
+    | "unifast"
+    | "student-balances"
+    | "additional-services"
+    | "legacy-services"
+  >("tuition");
+
   const session = authService.getSession();
 
   const token = authService.getToken();
@@ -188,102 +200,98 @@ export default function FinanceReports() {
     }
   }, [isFinance, navigate]);
 
-  const loadReport = useCallback(
-    async () => {
-      if (!isFinance) {
-        return;
-      }
-
-      setLoading(true);
-
-      setErrorMessage("");
-
-      try {
-        const response = await authService.authFetch(FINANCE_REPORT_API, {
-          method: "GET",
-
-          headers: {
-            Accept: "application/json",
-          },
-        });
-
-        if (response.status === 401) {
-          authService.logout();
-
-          navigate("/login", {
-            replace: true,
-          });
-
-          return;
-        }
-
-        if (response.status === 403) {
-          navigate("/login", {
-            replace: true,
-          });
-
-          return;
-        }
-
-        const data = (await response.json()) as FinanceReportResponse;
-
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || "Unable to load Finance reports.");
-        }
-
-        setSummary({
-          total_tickets: Number(data.summary?.total_tickets ?? 0),
-
-          pending_tickets: Number(data.summary?.pending_tickets ?? 0),
-
-          paid_tickets: Number(data.summary?.paid_tickets ?? 0),
-
-          cancelled_tickets: Number(data.summary?.cancelled_tickets ?? 0),
-
-          refunded_tickets: Number(data.summary?.refunded_tickets ?? 0),
-
-          total_collected: Number(data.summary?.total_collected ?? 0),
-
-          collected_today: Number(data.summary?.collected_today ?? 0),
-
-          collected_this_month: Number(data.summary?.collected_this_month ?? 0),
-        });
-
-        setTransactions(
-          Array.isArray(data.by_transaction) ? data.by_transaction : [],
-        );
-
-        setPaymentMethods(
-          Array.isArray(data.by_payment_method) ? data.by_payment_method : [],
-        );
-
-        setDailyCollections(
-          Array.isArray(data.daily_collections) ? data.daily_collections : [],
-        );
-
-        setGeneratedAt(data.generated_at ?? null);
-      } catch (error) {
-        console.error("LOAD FINANCE REPORT ERROR:", error);
-
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : "Unable to load Finance reports.",
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    [isFinance, navigate],
-  );
-
-  useEffect(() => {
+  const loadReport = useCallback(async () => {
     if (!isFinance) {
       return;
     }
 
+    setLoading(true);
+
+    setErrorMessage("");
+
+    try {
+      const response = await authService.authFetch(FINANCE_REPORT_API, {
+        method: "GET",
+
+        headers: {
+          Accept: "application/json",
+        },
+      });
+
+      if (response.status === 401) {
+        authService.logout();
+
+        navigate("/login", {
+          replace: true,
+        });
+
+        return;
+      }
+
+      if (response.status === 403) {
+        navigate("/login", {
+          replace: true,
+        });
+
+        return;
+      }
+
+      const data = (await response.json()) as FinanceReportResponse;
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to load Finance reports.");
+      }
+
+      setSummary({
+        total_tickets: Number(data.summary?.total_tickets ?? 0),
+
+        pending_tickets: Number(data.summary?.pending_tickets ?? 0),
+
+        paid_tickets: Number(data.summary?.paid_tickets ?? 0),
+
+        cancelled_tickets: Number(data.summary?.cancelled_tickets ?? 0),
+
+        refunded_tickets: Number(data.summary?.refunded_tickets ?? 0),
+
+        total_collected: Number(data.summary?.total_collected ?? 0),
+
+        collected_today: Number(data.summary?.collected_today ?? 0),
+
+        collected_this_month: Number(data.summary?.collected_this_month ?? 0),
+      });
+
+      setTransactions(
+        Array.isArray(data.by_transaction) ? data.by_transaction : [],
+      );
+
+      setPaymentMethods(
+        Array.isArray(data.by_payment_method) ? data.by_payment_method : [],
+      );
+
+      setDailyCollections(
+        Array.isArray(data.daily_collections) ? data.daily_collections : [],
+      );
+
+      setGeneratedAt(data.generated_at ?? null);
+    } catch (error) {
+      console.error("LOAD FINANCE REPORT ERROR:", error);
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to load Finance reports.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [isFinance, navigate]);
+  useEffect(() => {
+    if (!isFinance || reportView !== "legacy-services") {
+      return;
+    }
+
     void loadReport();
-  }, [isFinance, loadReport]);
+  }, [isFinance, loadReport, reportView]);
 
   const maxTransactionCollection = useMemo(() => {
     return Math.max(
@@ -323,10 +331,10 @@ export default function FinanceReports() {
             </div>
             <h1>Finance Reports</h1>
             <p>
-              Review Finance ticket activity, collections, transaction
-              breakdowns, payment methods, and recent daily collection trends.
+              Review tuition assessments, UniFAST coverage, student balances and
+              additional service collections.
             </p>
-            {generatedAt && (
+            {reportView === "legacy-services" && generatedAt && (
               <span className="finance-reports__generated-at">
                 Report generated: {formatDateTime(generatedAt)}
               </span>
@@ -334,243 +342,307 @@ export default function FinanceReports() {
           </div>
         </section>
 
-        {errorMessage && (
-          <section
-            className="finance-reports__message finance-reports__message--error"
-            role="alert"
+        <div
+          className="finance-reports__navigation"
+          aria-label="Finance report selection"
+        >
+          <button
+            type="button"
+            className={reportView === "tuition" ? "is-active" : ""}
+            aria-pressed={reportView === "tuition"}
+            onClick={() => setReportView("tuition")}
           >
-            {errorMessage}
-          </section>
+            Tuition Summary
+          </button>
+          <button
+            type="button"
+            className={reportView === "unifast" ? "is-active" : ""}
+            aria-pressed={reportView === "unifast"}
+            onClick={() => setReportView("unifast")}
+          >
+            UniFAST Report
+          </button>
+          <button
+            type="button"
+            className={reportView === "student-balances" ? "is-active" : ""}
+            aria-pressed={reportView === "student-balances"}
+            onClick={() => setReportView("student-balances")}
+          >
+            Student Balances
+          </button>
+          <button
+            type="button"
+            className={reportView === "additional-services" ? "is-active" : ""}
+            aria-pressed={reportView === "additional-services"}
+            onClick={() => setReportView("additional-services")}
+          >
+            Additional Services
+          </button>
+          <button
+            type="button"
+            className={reportView === "legacy-services" ? "is-active" : ""}
+            aria-pressed={reportView === "legacy-services"}
+            onClick={() => setReportView("legacy-services")}
+          >
+            Existing Service Analytics
+          </button>
+        </div>
+
+        {reportView === "tuition" && <FinanceTuitionSummary />}
+        {reportView === "unifast" && <FinanceUniFASTReport />}
+        {reportView === "student-balances" && <FinanceStudentBalanceReport />}
+        {reportView === "additional-services" && (
+          <FinanceAdditionalServiceReport />
         )}
 
-        {loading ? (
-          <section className="finance-reports__panel finance-reports__loading">
-            <Loader2
-              size={25}
-              className="finance-reports__spinner"
-              aria-hidden="true"
-            />
-
-            <strong>Loading Finance reports...</strong>
-            <span>Please wait while the latest report data is prepared.</span>
-          </section>
-        ) : (
+        {reportView === "legacy-services" && (
           <>
-            <section
-              className="finance-reports__summary-grid"
-              aria-label="Finance collection summary"
-            >
-              <SummaryCard
-                label="Total Collected"
-                value={formatMoney(summary.total_collected)}
-                icon={<CircleDollarSign size={20} />}
-              />
+            {errorMessage && (
+              <section
+                className="finance-reports__message finance-reports__message--error"
+                role="alert"
+              >
+                {errorMessage}
+              </section>
+            )}
 
-              <SummaryCard
-                label="Collected Today"
-                value={formatMoney(summary.collected_today)}
-                icon={<Banknote size={20} />}
-              />
-
-              <SummaryCard
-                label="This Month"
-                value={formatMoney(summary.collected_this_month)}
-                icon={<CalendarDays size={20} />}
-              />
-
-              <SummaryCard
-                label="Paid Tickets"
-                value={String(summary.paid_tickets)}
-                icon={<CheckCircle2 size={20} />}
-              />
-            </section>
-
-            <section className="finance-reports__panel">
-              <SectionTitle
-                icon={<ReceiptText size={19} />}
-                kicker="Ticket Overview"
-                title="Ticket Summary"
-                description="Current Finance ticket status across all transactions."
-              />
-
-              <div className="finance-reports__status-grid">
-                <StatusBox
-                  label="Total"
-                  value={summary.total_tickets}
-                  variant="neutral"
+            {loading ? (
+              <section className="finance-reports__panel finance-reports__loading">
+                <Loader2
+                  size={25}
+                  className="finance-reports__spinner"
+                  aria-hidden="true"
                 />
 
-                <StatusBox
-                  label="Pending Payment"
-                  value={summary.pending_tickets}
-                  variant="pending"
-                />
+                <strong>Loading Finance reports...</strong>
+                <span>
+                  Please wait while the latest report data is prepared.
+                </span>
+              </section>
+            ) : (
+              <>
+                <section
+                  className="finance-reports__summary-grid"
+                  aria-label="Finance collection summary"
+                >
+                  <SummaryCard
+                    label="Total Collected"
+                    value={formatMoney(summary.total_collected)}
+                    icon={<CircleDollarSign size={20} />}
+                  />
 
-                <StatusBox
-                  label="Paid"
-                  value={summary.paid_tickets}
-                  variant="paid"
-                />
+                  <SummaryCard
+                    label="Collected Today"
+                    value={formatMoney(summary.collected_today)}
+                    icon={<Banknote size={20} />}
+                  />
 
-                <StatusBox
-                  label="Cancelled"
-                  value={summary.cancelled_tickets}
-                  variant="cancelled"
-                />
+                  <SummaryCard
+                    label="This Month"
+                    value={formatMoney(summary.collected_this_month)}
+                    icon={<CalendarDays size={20} />}
+                  />
 
-                <StatusBox
-                  label="Refunded"
-                  value={summary.refunded_tickets}
-                  variant="refunded"
-                />
-              </div>
-            </section>
+                  <SummaryCard
+                    label="Paid Tickets"
+                    value={String(summary.paid_tickets)}
+                    icon={<CheckCircle2 size={20} />}
+                  />
+                </section>
 
-            <section className="finance-reports__panel">
-              <SectionTitle
-                icon={<FileText size={19} />}
-                kicker="Transaction Performance"
-                title="Collections by Transaction"
-                description="Ticket volume and collections grouped by transaction type."
-              />
+                <section className="finance-reports__panel">
+                  <SectionTitle
+                    icon={<ReceiptText size={19} />}
+                    kicker="Ticket Overview"
+                    title="Ticket Summary"
+                    description="Current Finance ticket status across all transactions."
+                  />
 
-              <div className="finance-reports__report-list">
-                {transactions.length === 0 ? (
-                  <EmptyState text="No transaction report data available." />
-                ) : (
-                  transactions.map((item) => (
-                    <article
-                      key={item.transaction_type_id}
-                      className="finance-reports__transaction-card"
-                    >
-                      <div className="finance-reports__transaction-top">
-                        <div>
-                          <div className="finance-reports__transaction-title">
-                            <strong>{item.transaction_name}</strong>
+                  <div className="finance-reports__status-grid">
+                    <StatusBox
+                      label="Total"
+                      value={summary.total_tickets}
+                      variant="neutral"
+                    />
 
-                            <span className="finance-reports__code-badge">
-                              {item.transaction_code}
-                            </span>
+                    <StatusBox
+                      label="Pending Payment"
+                      value={summary.pending_tickets}
+                      variant="pending"
+                    />
+
+                    <StatusBox
+                      label="Paid"
+                      value={summary.paid_tickets}
+                      variant="paid"
+                    />
+
+                    <StatusBox
+                      label="Cancelled"
+                      value={summary.cancelled_tickets}
+                      variant="cancelled"
+                    />
+
+                    <StatusBox
+                      label="Refunded"
+                      value={summary.refunded_tickets}
+                      variant="refunded"
+                    />
+                  </div>
+                </section>
+
+                <section className="finance-reports__panel">
+                  <SectionTitle
+                    icon={<FileText size={19} />}
+                    kicker="Transaction Performance"
+                    title="Collections by Transaction"
+                    description="Ticket volume and collections grouped by transaction type."
+                  />
+
+                  <div className="finance-reports__report-list">
+                    {transactions.length === 0 ? (
+                      <EmptyState text="No transaction report data available." />
+                    ) : (
+                      transactions.map((item) => (
+                        <article
+                          key={item.transaction_type_id}
+                          className="finance-reports__transaction-card"
+                        >
+                          <div className="finance-reports__transaction-top">
+                            <div>
+                              <div className="finance-reports__transaction-title">
+                                <strong>{item.transaction_name}</strong>
+
+                                <span className="finance-reports__code-badge">
+                                  {item.transaction_code}
+                                </span>
+                              </div>
+
+                              <span className="finance-reports__workflow-label">
+                                {workflowLabel(item.workflow_type)}
+                              </span>
+                            </div>
+
+                            <div className="finance-reports__transaction-total">
+                              <strong>
+                                {formatMoney(item.total_collected)}
+                              </strong>
+                              <span>collected</span>
+                            </div>
                           </div>
 
-                          <span className="finance-reports__workflow-label">
-                            {workflowLabel(item.workflow_type)}
-                          </span>
-                        </div>
+                          <progress
+                            className="finance-reports__progress"
+                            max={maxTransactionCollection}
+                            value={Number(item.total_collected)}
+                            aria-label={`${item.transaction_name} collection relative to highest transaction collection`}
+                          />
 
-                        <div className="finance-reports__transaction-total">
-                          <strong>{formatMoney(item.total_collected)}</strong>
-                          <span>collected</span>
-                        </div>
-                      </div>
+                          <div className="finance-reports__mini-grid">
+                            <MiniStat
+                              label="Total"
+                              value={item.total_tickets}
+                            />
 
-                      <progress
-                        className="finance-reports__progress"
-                        max={maxTransactionCollection}
-                        value={Number(item.total_collected)}
-                        aria-label={`${item.transaction_name} collection relative to highest transaction collection`}
-                      />
+                            <MiniStat label="Paid" value={item.paid_tickets} />
 
-                      <div className="finance-reports__mini-grid">
-                        <MiniStat label="Total" value={item.total_tickets} />
+                            <MiniStat
+                              label="Pending"
+                              value={item.pending_tickets}
+                            />
+                          </div>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                </section>
 
-                        <MiniStat label="Paid" value={item.paid_tickets} />
+                <section className="finance-reports__panel">
+                  <SectionTitle
+                    icon={<CreditCard size={19} />}
+                    kicker="Payment Channels"
+                    title="Collections by Payment Method"
+                    description="Completed payments grouped by collection method."
+                  />
 
-                        <MiniStat
-                          label="Pending"
-                          value={item.pending_tickets}
-                        />
-                      </div>
-                    </article>
-                  ))
-                )}
-              </div>
-            </section>
+                  <div className="finance-reports__report-list">
+                    {paymentMethods.length === 0 ? (
+                      <EmptyState text="No completed payment methods are available yet." />
+                    ) : (
+                      paymentMethods.map((item) => (
+                        <article
+                          key={item.payment_method}
+                          className="finance-reports__payment-method-card"
+                        >
+                          <div className="finance-reports__payment-method-top">
+                            <div>
+                              <strong>{item.payment_method}</strong>
 
-            <section className="finance-reports__panel">
-              <SectionTitle
-                icon={<CreditCard size={19} />}
-                kicker="Payment Channels"
-                title="Collections by Payment Method"
-                description="Completed payments grouped by collection method."
-              />
+                              <span>
+                                {item.payment_count} payment
+                                {item.payment_count === 1 ? "" : "s"}
+                              </span>
+                            </div>
 
-              <div className="finance-reports__report-list">
-                {paymentMethods.length === 0 ? (
-                  <EmptyState text="No completed payment methods are available yet." />
-                ) : (
-                  paymentMethods.map((item) => (
-                    <article
-                      key={item.payment_method}
-                      className="finance-reports__payment-method-card"
-                    >
-                      <div className="finance-reports__payment-method-top">
-                        <div>
-                          <strong>{item.payment_method}</strong>
+                            <strong>{formatMoney(item.total_collected)}</strong>
+                          </div>
 
-                          <span>
+                          <progress
+                            className="finance-reports__progress"
+                            max={maxPaymentMethodCollection}
+                            value={Number(item.total_collected)}
+                            aria-label={`${item.payment_method} collection relative to highest payment method collection`}
+                          />
+                        </article>
+                      ))
+                    )}
+                  </div>
+                </section>
+
+                <section className="finance-reports__panel">
+                  <SectionTitle
+                    icon={<CalendarDays size={19} />}
+                    kicker="Collection History"
+                    title="Recent Daily Collections"
+                    description="Finance collections recorded during the latest 30 calendar days."
+                  />
+
+                  <div className="finance-reports__daily-list">
+                    {dailyCollections.length === 0 ? (
+                      <EmptyState text="No paid transactions were recorded during the latest 30 days." />
+                    ) : (
+                      dailyCollections.map((item, index) => (
+                        <article
+                          key={`${item.payment_date}-${index}`}
+                          className="finance-reports__daily-row"
+                        >
+                          <div className="finance-reports__daily-date">
+                            <CalendarDays size={15} aria-hidden="true" />
+                            <strong>{formatDate(item.payment_date)}</strong>
+                          </div>
+
+                          <progress
+                            className="finance-reports__progress"
+                            max={maxDailyCollection}
+                            value={Number(item.total_collected)}
+                            aria-label={`${formatDate(item.payment_date)} collection relative to highest recent daily collection`}
+                          />
+
+                          <span className="finance-reports__daily-count">
                             {item.payment_count} payment
                             {item.payment_count === 1 ? "" : "s"}
                           </span>
-                        </div>
 
-                        <strong>{formatMoney(item.total_collected)}</strong>
-                      </div>
-
-                      <progress
-                        className="finance-reports__progress"
-                        max={maxPaymentMethodCollection}
-                        value={Number(item.total_collected)}
-                        aria-label={`${item.payment_method} collection relative to highest payment method collection`}
-                      />
-                    </article>
-                  ))
-                )}
-              </div>
-            </section>
-
-            <section className="finance-reports__panel">
-              <SectionTitle
-                icon={<CalendarDays size={19} />}
-                kicker="Collection History"
-                title="Recent Daily Collections"
-                description="Finance collections recorded during the latest 30 calendar days."
-              />
-
-              <div className="finance-reports__daily-list">
-                {dailyCollections.length === 0 ? (
-                  <EmptyState text="No paid transactions were recorded during the latest 30 days." />
-                ) : (
-                  dailyCollections.map((item, index) => (
-                    <article
-                      key={`${item.payment_date}-${index}`}
-                      className="finance-reports__daily-row"
-                    >
-                      <div className="finance-reports__daily-date">
-                        <CalendarDays size={15} aria-hidden="true" />
-                        <strong>{formatDate(item.payment_date)}</strong>
-                      </div>
-
-                      <progress
-                        className="finance-reports__progress"
-                        max={maxDailyCollection}
-                        value={Number(item.total_collected)}
-                        aria-label={`${formatDate(item.payment_date)} collection relative to highest recent daily collection`}
-                      />
-
-                      <span className="finance-reports__daily-count">
-                        {item.payment_count} payment
-                        {item.payment_count === 1 ? "" : "s"}
-                      </span>
-
-                      <strong className="finance-reports__daily-amount">
-                        {formatMoney(item.total_collected)}
-                      </strong>
-                    </article>
-                  ))
-                )}
-              </div>
-            </section>
+                          <strong className="finance-reports__daily-amount">
+                            {formatMoney(item.total_collected)}
+                          </strong>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                </section>
+              </>
+            )}
           </>
         )}
       </main>
