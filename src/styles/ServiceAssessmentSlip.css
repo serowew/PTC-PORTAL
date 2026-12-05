@@ -1,0 +1,415 @@
+/* Service assessment slip only. Do not apply to tuition or shared layout. */
+.sas-paper,
+.sas-paper * {
+  box-sizing: border-box;
+}
+.sas-paper {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 680px;
+  container-type: inline-size;
+  margin: 0 auto;
+  padding: clamp(12px, 3vw, 24px);
+  border: 1px solid #b9b9b9;
+  background: #fff !important;
+  color: #111 !important;
+  border-radius: 0;
+  isolation: isolate;
+  color-scheme: light;
+  font:
+    13px/1.45 Arial,
+    Helvetica,
+    sans-serif;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: left;
+}
+.sas-paper .sas-heading {
+  text-align: center;
+  margin-bottom: 16px;
+}
+.sas-paper .sas-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 800;
+}
+.sas-paper .sas-heading p {
+  margin: 3px 0 12px;
+  font-size: 11px;
+}
+.sas-paper .sas-heading h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.sas-paper :is(h2, h3, h4, p, strong, span) {
+  color: #111 !important;
+}
+.sas-paper :is(header, section, footer) {
+  background: transparent !important;
+  box-shadow: none;
+}
+.sas-paper .sas-heading {
+  padding: 0;
+  border: 0;
+}
+.sas-paper .sas-information {
+  padding: 0;
+  border: 0;
+}
+.sas-paper .sas-reference {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-block: 1px solid #111;
+  font-size: 11px;
+}
+.sas-paper .sas-information {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.sas-paper .sas-field {
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.sas-paper .sas-field > * {
+  min-width: 0;
+}
+.sas-paper .sas-field > strong {
+  font-weight: 600;
+  min-height: 19px;
+  border-bottom: 1px solid #888;
+  padding-bottom: 2px;
+}
+.sas-paper .sas-payment {
+  border-top: 1px solid #111;
+  padding-top: 10px;
+}
+.sas-paper .sas-payment h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.sas-paper .sas-categories {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px 10px;
+  margin-bottom: 12px;
+}
+.sas-paper .sas-category {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.sas-paper .sas-check {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  border: 1px solid #111;
+  font-weight: 800;
+  font-size: 11px;
+  line-height: 1;
+  background: #fff;
+  color: #111;
+  margin-top: 2px;
+}
+.sas-paper .sas-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  border-block: 1px solid #111;
+  margin-top: 14px;
+  padding: 10px 0;
+}
+.sas-paper .sas-amount strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+.sas-paper .sas-officer {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.sas-paper .sas-officer > div {
+  justify-self: end;
+  text-align: center;
+  min-width: 48%;
+  max-width: 100%;
+}
+.sas-paper .sas-officer strong {
+  display: block;
+  border-bottom: 1px solid #111;
+  padding-bottom: 3px;
+  font-weight: 700;
+}
+.sas-paper .sas-officer > div > span {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.sas-paper .sas-footer {
+  border-top: 1px dashed #888;
+  margin-top: 16px;
+  padding-top: 9px;
+  text-align: center;
+  font-size: 10px;
+}
+.sas-paper .sas-footer p {
+  margin: 3px 0;
+}
+.sas-paper .sas-payment-status {
+  font-weight: 800;
+}
+.sas-paper .sas-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.sas-unavailable {
+  margin: 0;
+  padding: 12px;
+  font-size: calc(13px * var(--ptc-font-scale, 1));
+}
+@container (max-width: 470px) {
+  .sas-paper .sas-categories {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sas-paper .sas-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+@container (max-width: 260px) {
+  .sas-paper .sas-categories {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media print {
+  .sas-paper {
+    container-type: normal;
+    max-width: 170mm;
+    padding: 7mm;
+    margin: 0 auto;
+    border: 1px solid #111;
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    font-size: 10pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .sas-paper .sas-categories {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sas-paper .sas-field {
+    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  }
+}
+/* final shared assessment slip print layout. */
+@media print {
+  .sas-paper {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 170mm !important;
+    margin: 0 auto !important;
+    padding: 7mm !important;
+    border: 1px solid #111 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    container-type: normal !important;
+    overflow: visible !important;
+    font:
+      10pt/1.38 Arial,
+      Helvetica,
+      sans-serif !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .sas-paper :is(h2, h3, h4, p, strong, span) {
+    color: #000 !important;
+  }
+
+  .sas-paper :is(header, section, footer) {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .sas-paper .sas-heading {
+    margin-bottom: 4mm;
+    padding: 0;
+    border: 0;
+    text-align: center;
+  }
+
+  .sas-paper .sas-heading h2 {
+    font-size: 14pt;
+    line-height: 1.25;
+    font-weight: 800;
+  }
+
+  .sas-paper .sas-heading p {
+    margin: 1mm 0 3mm;
+    font-size: 8.5pt;
+  }
+
+  .sas-paper .sas-heading h3 {
+    font-size: 12pt;
+    line-height: 1.25;
+    font-weight: 800;
+  }
+
+  .sas-paper .sas-reference {
+    gap: 1.5mm 4mm;
+    padding: 2mm 0;
+    border-block: 1px solid #111;
+    font-size: 8.5pt;
+  }
+
+  .sas-paper .sas-information {
+    display: grid;
+    gap: 3mm;
+    margin: 4mm 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .sas-paper .sas-field {
+    display: grid;
+    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+    align-items: start;
+    gap: 2mm;
+    font-size: 9pt;
+  }
+
+  .sas-paper .sas-field > * {
+    min-width: 0;
+  }
+
+  .sas-paper .sas-field > strong {
+    min-height: 5mm;
+    padding-bottom: 1mm;
+    border-bottom: 0.25mm solid #777;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .sas-paper .sas-payment {
+    padding-top: 3mm;
+    border-top: 1px solid #111;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .sas-paper .sas-payment h4 {
+    margin: 0 0 2.5mm;
+    font-size: 10pt;
+    font-weight: 700;
+  }
+
+  .sas-paper .sas-categories {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2.5mm 3mm;
+    margin-bottom: 4mm;
+    font-size: 8.5pt;
+  }
+
+  .sas-paper .sas-category {
+    display: flex;
+    align-items: flex-start;
+    gap: 1.5mm;
+    min-width: 0;
+  }
+
+  .sas-paper .sas-check {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 3.5mm;
+    width: 3.5mm;
+    height: 3.5mm;
+    margin-top: 0.3mm;
+    border: 0.3mm solid #111;
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 8pt;
+    line-height: 1;
+  }
+
+  .sas-paper .sas-amount {
+    gap: 2mm;
+    margin-top: 4mm;
+    padding: 3mm 0;
+    border-block: 1px solid #111;
+    font-size: 10pt;
+  }
+
+  .sas-paper .sas-amount strong {
+    font-size: 15pt;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sas-paper .sas-officer {
+    gap: 3mm;
+    margin-top: 5mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .sas-paper .sas-officer > div {
+    min-width: 48%;
+    max-width: 100%;
+  }
+
+  .sas-paper .sas-officer strong {
+    padding-bottom: 1mm;
+    border-bottom: 1px solid #111;
+    font-weight: 700;
+  }
+
+  .sas-paper .sas-officer > div > span {
+    margin-top: 1mm;
+    font-size: 8.5pt;
+  }
+
+  .sas-paper .sas-footer {
+    margin-top: 5mm;
+    padding-top: 3mm;
+    border-top: 1px dashed #777;
+    font-size: 8pt;
+    text-align: center;
+  }
+
+  .sas-paper .sas-footer p {
+    margin: 1mm 0;
+  }
+
+  .sas-paper .sas-payment-status {
+    font-weight: 800;
+  }
+}

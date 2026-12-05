@@ -21,6 +21,7 @@ import DashboardLayout from "../../../components/Layout/DashboardLayout";
 import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
 import "../../../styles/StudentTransactions.css";
+import StudentAssessmentRequest from "./StudentAssessmentRequest";
 
 const STUDENT_TRANSACTIONS_API = apiUrl("/api/student/transactions");
 const STUDENT_MANUAL_PAYMENT_VERIFICATIONS_API = apiUrl(
@@ -42,6 +43,9 @@ interface StudentSummary {
 
 interface TransactionSummary {
   total: number;
+  pending_assessment: number;
+  requires_review: number;
+  total_assessed: number;
   pending_payment: number;
   paid: number;
   cancelled: number;
@@ -55,6 +59,7 @@ interface TransactionTypeInfo {
   transaction_code: string;
   transaction_name: string;
   description: string | null;
+  payment_description?: string | null;
   workflow_type:
     | "FINANCE_ONLY"
     | "DOCUMENT_REQUEST"
@@ -97,7 +102,28 @@ interface RegistrarInfo {
   completed_at: string | null;
 }
 
+interface TransactionAssessment {
+  assessment_id: number;
+  assessment_method: "AUTOMATIC" | "MANUAL" | null;
+  assessed_amount: number | string | null;
+  last_attendance_at_ptc?: string | null;
+  payment_description?: string | null;
+  payment_category?: string | null;
+  assessed_at?: string | null;
+}
+
+interface AssessmentPermissions {
+  can_proceed_to_payment: boolean;
+  can_view_assessment_slip: boolean;
+  can_print_assessment_slip: boolean;
+}
+
 interface StudentTransaction {
+  requires_assessment?: boolean;
+  assessment_status?: string;
+  display_status?: string;
+  assessment?: TransactionAssessment | null;
+  permissions?: AssessmentPermissions;
   ticket_id: number;
   ticket_number: string;
   source_type:
@@ -141,6 +167,8 @@ interface StudentManualPaymentVerificationResponse {
 
 type StatusFilter =
   | "All"
+  | "Pending Assessment"
+  | "Requires Finance Review"
   | "Pending Payment"
   | "Paid"
   | "Cancelled"
@@ -185,8 +213,31 @@ function formatDate(value: string | null | undefined) {
   });
 }
 
+function getDisplayStatus(item: StudentTransaction) {
+  if (item.display_status) return item.display_status;
+  if (
+    item.payment.payment_status === "Pending Payment" &&
+    item.requires_assessment
+  ) {
+    return item.assessment_status === "PENDING_ASSESSMENT"
+      ? "Pending Assessment"
+      : "Requires Finance Review";
+  }
+  return item.payment.payment_status;
+}
+
+function getTransactionTitle(item: StudentTransaction) {
+  return (
+    item.transaction.payment_description?.trim() ||
+    item.assessment?.payment_description?.trim() ||
+    item.transaction.transaction_name
+  );
+}
+
 function getPaymentStatusClass(status: string) {
   if (status === "Paid") return "is-paid";
+  if (status === "Pending Assessment") return "is-assessment-pending";
+  if (status === "Requires Finance Review") return "is-review";
   if (status === "Pending Payment") return "is-pending";
   if (status === "Cancelled") return "is-cancelled";
   if (status === "Refunded") return "is-refunded";
@@ -267,6 +318,9 @@ export default function MyTransactions() {
   const [student, setStudent] = useState<StudentSummary | null>(null);
   const [summary, setSummary] = useState<TransactionSummary>({
     total: 0,
+    pending_assessment: 0,
+    requires_review: 0,
+    total_assessed: 0,
     pending_payment: 0,
     paid: 0,
     cancelled: 0,
@@ -339,6 +393,9 @@ export default function MyTransactions() {
       setStudent(data.student ?? null);
       setSummary({
         total: Number(data.summary?.total ?? 0),
+        pending_assessment: Number(data.summary?.pending_assessment ?? 0),
+        requires_review: Number(data.summary?.requires_review ?? 0),
+        total_assessed: Number(data.summary?.total_assessed ?? 0),
         pending_payment: Number(data.summary?.pending_payment ?? 0),
         paid: Number(data.summary?.paid ?? 0),
         cancelled: Number(data.summary?.cancelled ?? 0),
@@ -346,9 +403,18 @@ export default function MyTransactions() {
         total_outstanding: Number(data.summary?.total_outstanding ?? 0),
         total_paid: Number(data.summary?.total_paid ?? 0),
       });
-      setTransactions(
-        Array.isArray(data.transactions) ? data.transactions : [],
+      const loadedTransactions = Array.isArray(data.transactions)
+        ? data.transactions
+        : [];
+      setTransactions(loadedTransactions);
+      setSelectedTransaction((current) =>
+        current
+          ? (loadedTransactions.find(
+              (item) => item.ticket_id === current.ticket_id,
+            ) ?? null)
+          : null,
       );
+
       setManualVerifications(
         Array.isArray(verificationData.verifications)
           ? verificationData.verifications
@@ -406,10 +472,7 @@ export default function MyTransactions() {
     const normalizedSearch = searchText.trim().toLowerCase();
 
     return transactions.filter((item) => {
-      if (
-        statusFilter !== "All" &&
-        item.payment.payment_status !== statusFilter
-      ) {
+      if (statusFilter !== "All" && getDisplayStatus(item) !== statusFilter) {
         return false;
       }
 
@@ -420,6 +483,8 @@ export default function MyTransactions() {
         item.ticket_number,
         item.transaction.transaction_code,
         item.transaction.transaction_name,
+        getTransactionTitle(item),
+        getDisplayStatus(item),
         item.transaction.description ?? "",
         item.payment.receipt_number ?? "",
         item.payment.payment_method ?? "",
@@ -475,6 +540,8 @@ export default function MyTransactions() {
           </div>
         </section>
 
+        <StudentAssessmentRequest onCreated={loadTransactions} />
+
         <section className="my-transactions__summary-grid">
           <div className="my-transactions__tuition-navigation">
             <button
@@ -488,10 +555,10 @@ export default function MyTransactions() {
           </div>
 
           <SummaryCard
-            title="Total Transactions"
-            value={summary.total}
-            subtitle="All transactions linked to your student account"
-            icon={<ReceiptText size={21} />}
+            title="Pending Assessment"
+            value={summary.pending_assessment}
+            subtitle="Awaiting Finance assessment"
+            icon={<FileText size={21} />}
           />
           <SummaryCard
             title="Pending Payment"
@@ -508,7 +575,7 @@ export default function MyTransactions() {
           <SummaryCard
             title="Outstanding"
             value={formatMoney(summary.total_outstanding)}
-            subtitle="Known unpaid amounts currently assigned"
+            subtitle={`Total assessed: ${formatMoney(summary.total_assessed)}`}
             icon={<CircleDollarSign size={21} />}
           />
         </section>
@@ -517,6 +584,19 @@ export default function MyTransactions() {
           <section className="my-transactions__alert my-transactions__alert--error">
             <AlertCircle size={19} aria-hidden="true" />
             <div>{errorMessage}</div>
+          </section>
+        )}
+
+        {summary.requires_review > 0 && (
+          <section
+            className="my-transactions__alert my-transactions__alert--error"
+            role="status"
+          >
+            <AlertCircle size={19} aria-hidden="true" />
+            <div>
+              {summary.requires_review} transaction(s) require Finance review
+              before payment.
+            </div>
           </section>
         )}
 
@@ -529,7 +609,8 @@ export default function MyTransactions() {
               <h2>Transaction History</h2>
               <p>
                 {filteredTransactions.length} transaction
-                {filteredTransactions.length === 1 ? "" : "s"} shown
+                {filteredTransactions.length === 1 ? "" : "s"} shown of{" "}
+                {summary.total}
               </p>
             </div>
           </div>
@@ -552,10 +633,14 @@ export default function MyTransactions() {
               onChange={(event) =>
                 setStatusFilter(event.target.value as StatusFilter)
               }
-              aria-label="Filter transactions by payment status"
+              aria-label="Filter transactions by status"
             >
               <option value="All">All Statuses</option>
+              <option value="Pending Assessment">Pending Assessment</option>
               <option value="Pending Payment">Pending Payment</option>
+              <option value="Requires Finance Review">
+                Requires Finance Review
+              </option>
               <option value="Paid">Paid</option>
               <option value="Cancelled">Cancelled</option>
               <option value="Refunded">Refunded</option>
@@ -605,7 +690,7 @@ export default function MyTransactions() {
                   className="my-transactions__transaction-card"
                   key={item.ticket_id}
                   onClick={() => setSelectedTransaction(item)}
-                  aria-label={`View ${item.transaction.transaction_name} transaction details`}
+                  aria-label={`View ${getTransactionTitle(item)} transaction details`}
                 >
                   <div
                     className={`my-transactions__transaction-card-icon ${
@@ -621,7 +706,7 @@ export default function MyTransactions() {
                   </div>
 
                   <div className="my-transactions__transaction-card-content">
-                    <h3>{item.transaction.transaction_name}</h3>
+                    <h3>{getTransactionTitle(item)}</h3>
                     <p>
                       {item.document_request?.requested_at
                         ? `Requested ${formatDate(
@@ -634,10 +719,10 @@ export default function MyTransactions() {
                   <div className="my-transactions__transaction-card-status">
                     <span
                       className={`my-transactions__status-badge ${getPaymentStatusClass(
-                        item.payment.payment_status,
+                        getDisplayStatus(item),
                       )}`}
                     >
-                      {item.payment.payment_status}
+                      {getDisplayStatus(item)}
                     </span>
 
                     {!isFinanceOnly && (
@@ -675,10 +760,12 @@ export default function MyTransactions() {
             <div>
               <strong>Transaction Status Guide</strong>
               <p>
-                Pending Payment means payment has not yet been completed. Paid
-                means Finance has confirmed the payment. Document-related
-                transactions may continue to Registrar processing after payment.
-                Finance-only transactions do not require Registrar processing.
+                Pending Assessment means Finance has not yet assigned the
+                payable amount. Pending Payment means payment is still
+                outstanding. Requires Finance Review means you should contact
+                Finance before payment. Paid means Finance has recorded the
+                payment. Some paid transactions may also require Registrar
+                processing or verification.
               </p>
             </div>
           </section>
@@ -694,6 +781,14 @@ export default function MyTransactions() {
               : undefined;
             const documentRequest = item.document_request;
             const academicPeriod = documentRequest?.academic_period;
+            const assessmentId = item.assessment?.assessment_id;
+            const canViewSlip =
+              typeof assessmentId === "number" &&
+              Number.isSafeInteger(assessmentId) &&
+              assessmentId > 0 &&
+              item.permissions?.can_view_assessment_slip === true &&
+              (item.payment.payment_status === "Pending Payment" ||
+                item.payment.payment_status === "Paid");
 
             return (
               <div
@@ -727,7 +822,7 @@ export default function MyTransactions() {
 
                       <div>
                         <h2 id="transaction-modal-title">
-                          {item.transaction.transaction_name}
+                          {getTransactionTitle(item)}
                         </h2>
                         <p>
                           {documentRequest?.requested_at
@@ -740,10 +835,10 @@ export default function MyTransactions() {
                     <div className="my-transactions__modal-header-actions">
                       <span
                         className={`my-transactions__status-badge ${getPaymentStatusClass(
-                          item.payment.payment_status,
+                          getDisplayStatus(item),
                         )}`}
                       >
-                        {item.payment.payment_status}
+                        {getDisplayStatus(item)}
                       </span>
 
                       {!isFinanceOnly && (
@@ -835,14 +930,14 @@ export default function MyTransactions() {
                         />
 
                         <DetailItem
-                          label="Payment Status"
+                          label="Transaction Status"
                           value={
                             <span
                               className={`my-transactions__status-badge my-transactions__status-badge--compact ${getPaymentStatusClass(
-                                item.payment.payment_status,
+                                getDisplayStatus(item),
                               )}`}
                             >
-                              {item.payment.payment_status}
+                              {getDisplayStatus(item)}
                             </span>
                           }
                         />
@@ -889,6 +984,86 @@ export default function MyTransactions() {
                         )}
                       </div>
                     </section>
+
+                    {(item.requires_assessment || item.assessment) && (
+                      <section className="my-transactions__modal-section">
+                        <div className="my-transactions__modal-section-title">
+                          <FileText size={18} aria-hidden="true" />
+                          <h3>Assessment Information</h3>
+                        </div>
+                        <div className="my-transactions__modal-grid">
+                          <DetailItem
+                            label="Assessment Status"
+                            value={getDisplayStatus(item)}
+                          />
+                          <DetailItem
+                            label="Payment Description"
+                            value={getTransactionTitle(item)}
+                          />
+                          <DetailItem
+                            label="Assessment Method"
+                            value={
+                              item.assessment?.assessment_method === "AUTOMATIC"
+                                ? "Automatic"
+                                : item.assessment?.assessment_method ===
+                                    "MANUAL"
+                                  ? "Manual"
+                                  : "Not recorded"
+                            }
+                          />
+                          <DetailItem
+                            label="Assessed Amount"
+                            value={formatMoney(
+                              item.assessment?.assessed_amount,
+                            )}
+                          />
+                          <DetailItem
+                            label="Last Attendance at PTC"
+                            value={
+                              item.assessment?.last_attendance_at_ptc || "—"
+                            }
+                          />
+                          <DetailItem
+                            label="Assessed At"
+                            value={formatDate(item.assessment?.assessed_at)}
+                          />
+                          <DetailItem
+                            label="Payment Eligibility"
+                            value={
+                              item.payment.payment_status === "Paid"
+                                ? "Payment completed"
+                                : item.permissions?.can_proceed_to_payment ===
+                                    true
+                                  ? "Ready for payment"
+                                  : "Payment unavailable"
+                            }
+                          />
+                          <DetailItem
+                            label="Assessment Slip"
+                            value={
+                              canViewSlip
+                                ? item.permissions
+                                    ?.can_print_assessment_slip === true
+                                  ? "Available to view and print"
+                                  : "View only"
+                                : "Unavailable"
+                            }
+                          />
+                        </div>
+                        {item.assessment_status === "PENDING_ASSESSMENT" && (
+                          <div className="my-transactions__remarks-note">
+                            Wait for Finance to complete your assessment before
+                            payment.
+                          </div>
+                        )}
+                        {!item.assessment && (
+                          <div className="my-transactions__remarks-note">
+                            No assessment record is available for this
+                            transaction.
+                          </div>
+                        )}
+                      </section>
+                    )}
 
                     {documentRequest && (
                       <section className="my-transactions__modal-section">
@@ -1012,6 +1187,18 @@ export default function MyTransactions() {
                   </div>
 
                   <div className="my-transactions__modal-footer">
+                    {canViewSlip && (
+                      <button
+                        type="button"
+                        className="my-transactions__modal-done my-transactions__view-slip"
+                        onClick={() =>
+                          navigate(`/student/assessments/${assessmentId}/slip`)
+                        }
+                      >
+                        <FileText size={16} aria-hidden="true" /> View
+                        Assessment Slip
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="my-transactions__modal-done"

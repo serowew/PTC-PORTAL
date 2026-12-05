@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -31,6 +31,29 @@ type RegistrarStatus =
   | "Cancelled"
   | string;
 interface RegistrarDocumentRequest {
+  assessment?: {
+    assessment_id: number;
+    payment_category: string | null;
+    payment_description: string | null;
+    last_attendance_at_ptc: string | null;
+    assessed_amount: number | string | null;
+    assessment_method: "AUTOMATIC" | "MANUAL" | null;
+    assessed_at: string | null;
+    officer_name_snapshot?: string | null;
+    officer_position_snapshot?: string | null;
+    officer_name?: string | null;
+    officer_position?: string | null;
+  } | null;
+  processing_validation?: {
+    assessment_status: string;
+    payment_verified: boolean;
+    blocking_code: string | null;
+    blocking_message: string | null;
+  };
+  permissions?: {
+    can_start_processing: boolean;
+    can_complete_processing: boolean;
+  };
   ticket_id: number;
   ticket_number: string;
   student: {
@@ -148,10 +171,35 @@ function statusClass(status: string) {
 function formatAcademicPeriod(request: RegistrarDocumentRequest) {
   const period = request.document_request.academic_period;
   if (!period) {
-    return "Legacy request — not recorded";
+    return "No specific academic period";
   }
   return `${period.academic_year ?? "—"} — ${period.semester_name ?? "—"}`;
 }
+function canProcess(
+  request: RegistrarDocumentRequest,
+  action: "start" | "complete",
+) {
+  const permitted =
+    action === "start"
+      ? request.permissions?.can_start_processing === true
+      : request.permissions?.can_complete_processing === true;
+  return (
+    permitted &&
+    request.processing_validation?.payment_verified === true &&
+    request.processing_validation.blocking_code === null &&
+    request.payment.payment_status === "Paid" &&
+    request.registrar.status ===
+      (action === "start" ? "Ready for Processing" : "Processing")
+  );
+}
+
+function processingMessage(request: RegistrarDocumentRequest) {
+  if (request.processing_validation?.blocking_message) {
+    return request.processing_validation.blocking_message;
+  }
+  return "Processing is unavailable. The assessment or payment needs verification by Finance.";
+}
+
 export default function DocumentRequest() {
   const navigate = useNavigate();
   const session = authService.getSession();
@@ -168,6 +216,7 @@ export default function DocumentRequest() {
   >(null);
   const [remarks, setRemarks] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+  const actionLock = useRef(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   useEffect(() => {
@@ -217,9 +266,14 @@ export default function DocumentRequest() {
             data.message || "Unable to load Registrar document requests.",
           );
         }
-        setRequests(Array.isArray(data.requests) ? data.requests : []);
+        if (!Array.isArray(data.requests)) {
+          throw new Error("The document request queue is unavailable.");
+        }
+        setRequests(data.requests);
       } catch (error) {
         console.error("LOAD REGISTRAR REQUESTS ERROR:", error);
+        // Do not leave actionable, stale records on screen after a failed reload.
+        setRequests([]);
         setErrorMessage(
           error instanceof Error
             ? error.message
@@ -278,6 +332,7 @@ export default function DocumentRequest() {
         request.document_request.academic_period?.academic_year ?? "",
         request.document_request.academic_period?.semester_name ?? "",
         request.transaction.transaction_name,
+        request.assessment?.payment_description ?? "",
         request.payment.receipt_number ?? "",
       ]
         .join(" ")
@@ -296,7 +351,7 @@ export default function DocumentRequest() {
     );
   }, [requests, selectedTicketNumber]);
   const selectRequest = (request: RegistrarDocumentRequest) => {
-    if (actionLoading) return;
+    if (actionLock.current || actionLoading) return;
 
     setSelectedTicketNumber(request.ticket_number);
     setRemarks("");
@@ -326,6 +381,13 @@ export default function DocumentRequest() {
       );
       return;
     }
+    if (
+      selectedRequest.registrar.status === "Processing" &&
+      !canProcess(selectedRequest, "complete")
+    ) {
+      setErrorMessage(processingMessage(selectedRequest));
+      return;
+    }
     const enrollmentId = selectedRequest.document_request.enrollment_id;
     if (!enrollmentId) {
       setErrorMessage(
@@ -342,7 +404,13 @@ export default function DocumentRequest() {
   };
   const handleStartProcessing = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedRequest || actionLoading) {
+    if (
+      !selectedRequest ||
+      actionLoading ||
+      actionLock.current ||
+      refreshing ||
+      loading
+    ) {
       return;
     }
     if (selectedRequest.payment.payment_status !== "Paid") {
@@ -357,6 +425,14 @@ export default function DocumentRequest() {
       );
       return;
     }
+    if (!canProcess(selectedRequest, "start")) {
+      setErrorMessage(processingMessage(selectedRequest));
+      return;
+    }
+    if (remarks.trim().length > 500) {
+      setErrorMessage("Remarks must not exceed 500 characters.");
+      return;
+    }
     if (selectedRequest.document_request.document_type === "COR") {
       const enrollmentId = selectedRequest.document_request.enrollment_id;
       if (!enrollmentId) {
@@ -366,6 +442,7 @@ export default function DocumentRequest() {
         return;
       }
     }
+    actionLock.current = true;
     setActionLoading(true);
     setErrorMessage("");
     setSuccessMessage("");
@@ -393,6 +470,9 @@ export default function DocumentRequest() {
         return;
       }
       const data = (await response.json()) as ActionResponse;
+      if (response.status === 409) {
+        await loadRequests(true);
+      }
       if (!response.ok || !data.success) {
         throw new Error(
           data.message || "Unable to start Registrar processing.",
@@ -420,12 +500,19 @@ export default function DocumentRequest() {
           : "Unable to start Registrar processing.",
       );
     } finally {
+      actionLock.current = false;
       setActionLoading(false);
     }
   };
   const handleComplete = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedRequest || actionLoading) {
+    if (
+      !selectedRequest ||
+      actionLoading ||
+      actionLock.current ||
+      refreshing ||
+      loading
+    ) {
       return;
     }
     if (remarks.trim().length > 500) {
@@ -445,6 +532,11 @@ export default function DocumentRequest() {
       );
       return;
     }
+    if (!canProcess(selectedRequest, "complete")) {
+      setErrorMessage(processingMessage(selectedRequest));
+      return;
+    }
+    actionLock.current = true;
     setActionLoading(true);
     setErrorMessage("");
     setSuccessMessage("");
@@ -472,6 +564,9 @@ export default function DocumentRequest() {
         return;
       }
       const data = (await response.json()) as ActionResponse;
+      if (response.status === 409) {
+        await loadRequests(true);
+      }
       if (!response.ok || !data.success) {
         throw new Error(data.message || "Unable to complete document request.");
       }
@@ -488,6 +583,7 @@ export default function DocumentRequest() {
           : "Unable to complete document request.",
       );
     } finally {
+      actionLock.current = false;
       setActionLoading(false);
     }
   };
@@ -508,8 +604,7 @@ export default function DocumentRequest() {
               </div>
               <h1>Document Requests</h1>
               <p>
-                Process paid COR and COG requests forwarded by the Finance
-                Office.
+                Process paid document requests forwarded by the Finance Office.
               </p>
             </div>
           </div>
@@ -563,7 +658,7 @@ export default function DocumentRequest() {
             <button
               type="button"
               onClick={() => void loadRequests(true)}
-              disabled={refreshing}
+              disabled={refreshing || loading || actionLoading}
               className="registrar-doc-request__refresh-button"
             >
               {refreshing ? (
@@ -652,6 +747,17 @@ export default function DocumentRequest() {
                         value={request.payment.payment_status}
                       />
                       <InfoBox
+                        label="Assessment Validation"
+                        value={
+                          request.processing_validation?.payment_verified ===
+                          true
+                            ? "Verified"
+                            : request.registrar.status === "Done"
+                              ? "Historical / review required"
+                              : "Requires Finance review"
+                        }
+                      />
+                      <InfoBox
                         label="Paid Amount"
                         value={formatMoney(request.payment.amount_paid)}
                       />
@@ -711,6 +817,63 @@ export default function DocumentRequest() {
                 value={selectedRequest.payment.payment_status}
               />
               <InfoBox
+                label="Assessed Amount"
+                value={formatMoney(selectedRequest.assessment?.assessed_amount)}
+              />
+              <InfoBox
+                label="Amount Due"
+                value={formatMoney(selectedRequest.payment.amount_due)}
+              />
+              <InfoBox
+                label="Assessment Method"
+                value={
+                  selectedRequest.assessment?.assessment_method === "AUTOMATIC"
+                    ? "Automatic"
+                    : selectedRequest.assessment?.assessment_method === "MANUAL"
+                      ? "Manual"
+                      : "Not recorded"
+                }
+              />
+              <InfoBox
+                label="Payment Description"
+                value={selectedRequest.assessment?.payment_description ?? "—"}
+              />
+              <InfoBox
+                label="Last Attendance at PTC"
+                value={
+                  selectedRequest.assessment?.last_attendance_at_ptc ?? "—"
+                }
+              />
+              <InfoBox
+                label="Assessment Officer"
+                value={
+                  selectedRequest.assessment?.officer_name_snapshot ??
+                  selectedRequest.assessment?.officer_name ??
+                  "Not recorded"
+                }
+              />
+              <InfoBox
+                label="Officer Position"
+                value={
+                  selectedRequest.assessment?.officer_position_snapshot ??
+                  selectedRequest.assessment?.officer_position ??
+                  "—"
+                }
+              />
+              <InfoBox
+                label="Assessed At"
+                value={formatDate(selectedRequest.assessment?.assessed_at)}
+              />
+              <InfoBox
+                label="Assessment / Payment Validation"
+                value={
+                  selectedRequest.processing_validation?.payment_verified ===
+                  true
+                    ? "Verified"
+                    : "Requires Finance review"
+                }
+              />
+              <InfoBox
                 label="Amount Paid"
                 value={formatMoney(selectedRequest.payment.amount_paid)}
               />
@@ -741,7 +904,30 @@ export default function DocumentRequest() {
                 <p>{selectedRequest.document_request.purpose}</p>
               </div>
             )}
-            {selectedRequest.registrar.status === "Ready for Processing" && (
+            {((selectedRequest.registrar.status === "Ready for Processing" &&
+              !canProcess(selectedRequest, "start")) ||
+              (selectedRequest.registrar.status === "Processing" &&
+                !canProcess(selectedRequest, "complete"))) && (
+              <div
+                className="registrar-doc-request__message registrar-doc-request__message--error"
+                role="alert"
+              >
+                {processingMessage(selectedRequest)}
+              </div>
+            )}
+            {selectedRequest.registrar.status === "Done" &&
+              selectedRequest.processing_validation?.payment_verified !==
+                true && (
+                <div className="registrar-doc-request__purpose">
+                  <div>Historical record</div>
+                  <p>
+                    This completed request is preserved. Its assessment or
+                    payment validation is unavailable or requires Finance
+                    review.
+                  </p>
+                </div>
+              )}
+            {canProcess(selectedRequest, "start") && (
               <form
                 onSubmit={handleStartProcessing}
                 className="registrar-doc-request__workflow-card registrar-doc-request__workflow-card--ready"
@@ -762,12 +948,13 @@ export default function DocumentRequest() {
                     placeholder="Select a processing remark or enter a custom message."
                     rows={3}
                     maxLength={500}
-                    disabled={actionLoading}
+                    disabled={actionLoading || refreshing || loading}
                   />
                 </div>
                 <div className="registrar-doc-request__workflow-actions">
                   <ActionButton
                     loading={actionLoading}
+                    disabled={refreshing || loading}
                     label={
                       selectedRequest.document_request.document_type === "COR"
                         ? "Process & View COR"
@@ -783,7 +970,7 @@ export default function DocumentRequest() {
                 </div>
               </form>
             )}
-            {selectedRequest.registrar.status === "Processing" && (
+            {canProcess(selectedRequest, "complete") && (
               <form
                 onSubmit={handleComplete}
                 className="registrar-doc-request__workflow-card registrar-doc-request__workflow-card--processing"
@@ -818,7 +1005,7 @@ export default function DocumentRequest() {
                     placeholder="Select the appropriate document completion remark."
                     rows={3}
                     maxLength={500}
-                    disabled={actionLoading}
+                    disabled={actionLoading || refreshing || loading}
                   />
                 </div>
 
@@ -827,7 +1014,7 @@ export default function DocumentRequest() {
                     <button
                       type="button"
                       onClick={handleViewCOR}
-                      disabled={actionLoading}
+                      disabled={actionLoading || refreshing || loading}
                       className="registrar-doc-request__secondary-button"
                     >
                       <FileText size={17} />
@@ -836,6 +1023,7 @@ export default function DocumentRequest() {
                   )}
                   <ActionButton
                     loading={actionLoading}
+                    disabled={refreshing || loading}
                     label="Mark as Done"
                     loadingLabel="Completing..."
                     icon={<CheckCircle2 size={17} />}
@@ -877,10 +1065,10 @@ export default function DocumentRequest() {
           <div>
             <strong>Registrar Workflow</strong>
             <p>
-              Only Finance-paid requests appear in this queue. Registrar can
-              move a request from Ready for Processing to Processing, then from
-              Processing to Done. Registrar does not change the student's
-              payment status.
+              Only Finance-paid requests appear in this queue. Start and
+              completion require validated assessment and payment information.
+              Historical completed requests remain visible. Registrar does not
+              change the student's payment status.
             </p>
           </div>
         </section>
@@ -933,8 +1121,10 @@ function ActionButton({
   label,
   loadingLabel,
   icon,
+  disabled = false,
 }: {
   loading: boolean;
+  disabled?: boolean;
   label: string;
   loadingLabel: string;
   icon: ReactNode;
@@ -942,7 +1132,7 @@ function ActionButton({
   return (
     <button
       type="submit"
-      disabled={loading}
+      disabled={loading || disabled}
       className="registrar-doc-request__primary-button"
     >
       {loading ? (

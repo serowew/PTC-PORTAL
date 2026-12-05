@@ -3,7 +3,11 @@
 import express from "express";
 import db from "../../db.js";
 
+import { buildTransactionAssessment } from "../../services/ticketAssessment.service.js";
+
 const router = express.Router();
+
+// Normalize transaction assessment information
 
 // ============================================================
 // GET MY TRANSACTIONS
@@ -74,8 +78,7 @@ router.get("/", async (req, res) => {
       return res.status(404).json({
         success: false,
         code: "STUDENT_PROFILE_NOT_FOUND",
-        message:
-          "No Student profile is connected to this account.",
+        message: "No Student profile is connected to this account.",
       });
     }
 
@@ -130,6 +133,22 @@ router.get("/", async (req, res) => {
           ftt.description AS transaction_description,
           ftt.workflow_type,
 
+          fta.assessment_id,
+fta.last_attendance_at_ptc,
+fta.student_name_snapshot,
+fta.student_number_snapshot,
+fta.program_year_section_snapshot,
+fta.payment_category,
+fta.payment_description,
+fta.assessed_amount,
+fta.assessment_method,
+fta.assessed_by,
+fta.assessed_at,
+fta.officer_name_snapshot,
+fta.officer_position_snapshot,
+
+ft.paid_by,
+
           sdr.request_number,
           sdr.document_type,
           sdr.enrollment_id,
@@ -149,6 +168,9 @@ router.get("/", async (req, res) => {
           ON ftt.transaction_type_id =
              ft.transaction_type_id
 
+             LEFT JOIN finance_ticket_assessments fta
+  ON fta.ticket_id = ft.ticket_id
+
         LEFT JOIN student_document_requests sdr
           ON sdr.request_id =
              ft.document_request_id
@@ -165,18 +187,23 @@ router.get("/", async (req, res) => {
           ON sem.semester_id =
              e.semester_id
 
-        WHERE ft.student_id = ?
+  WHERE ft.student_id = ?
 
-          AND (
-            ft.document_request_id IS NULL
+  AND (
+    ft.document_request_id IS NULL
 
-            OR ft.registrar_status IN (
-              'Done',
-              'Cancelled'
-            )
+    OR fta.assessment_id IS NOT NULL
 
-            OR ft.payment_status = 'Cancelled'
-          )
+    OR ft.registrar_status IN (
+      'Done',
+      'Cancelled'
+    )
+
+    OR ft.payment_status IN (
+      'Cancelled',
+      'Refunded'
+    )
+  )
 
         ORDER BY
           ft.ticket_id DESC
@@ -195,21 +222,20 @@ router.get("/", async (req, res) => {
 
       source_type: row.source_type,
 
+      ...buildTransactionAssessment(row),
+
       transaction: {
-        transaction_type_id:
-          Number(row.transaction_type_id),
+        transaction_type_id: Number(row.transaction_type_id),
 
-        transaction_code:
-          row.transaction_code,
+        transaction_code: row.transaction_code,
 
-        transaction_name:
-          row.transaction_name,
+        transaction_name: row.transaction_name,
 
-        description:
-          row.transaction_description || null,
+        description: row.transaction_description || null,
 
-        workflow_type:
-          row.workflow_type,
+        payment_description: row.payment_description || row.transaction_name,
+
+        workflow_type: row.workflow_type,
       },
 
       document_request:
@@ -217,103 +243,76 @@ router.get("/", async (req, res) => {
         row.document_request_id === undefined
           ? null
           : {
-              request_id:
-                Number(row.document_request_id),
+              request_id: Number(row.document_request_id),
 
-              request_number:
-                row.request_number,
+              request_number: row.request_number,
 
-              document_type:
-                row.document_type,
+              document_type: row.document_type,
 
               enrollment_id:
-                row.enrollment_id === null ||
-                row.enrollment_id === undefined
+                row.enrollment_id === null || row.enrollment_id === undefined
                   ? null
                   : Number(row.enrollment_id),
 
               academic_period:
-                row.enrollment_id === null ||
-                row.enrollment_id === undefined
+                row.enrollment_id === null || row.enrollment_id === undefined
                   ? null
                   : {
-                      academic_year:
-                        row.academic_year || null,
+                      academic_year: row.academic_year || null,
 
-                      semester_name:
-                        row.semester_name || null,
+                      semester_name: row.semester_name || null,
 
-                      enrollment_status:
-                        row.enrollment_status || null,
+                      enrollment_status: row.enrollment_status || null,
                     },
 
-              purpose:
-                row.purpose || null,
+              purpose: row.purpose || null,
 
-              copies:
-                Number(row.copies ?? 1),
+              copies: Number(row.copies ?? 1),
 
-              requested_at:
-                row.requested_at || null,
+              requested_at: row.requested_at || null,
 
-              cancelled_at:
-                row.cancelled_at || null,
+              cancelled_at: row.cancelled_at || null,
 
-              cancellation_reason:
-                row.cancellation_reason || null,
+              cancellation_reason: row.cancellation_reason || null,
             },
 
       grade_id:
-        row.grade_id === null ||
-        row.grade_id === undefined
+        row.grade_id === null || row.grade_id === undefined
           ? null
           : Number(row.grade_id),
 
       payment: {
         amount_due:
-          row.amount_due === null ||
-          row.amount_due === undefined
+          row.amount_due === null || row.amount_due === undefined
             ? null
             : Number(row.amount_due),
 
-        amount_paid:
-          Number(row.amount_paid ?? 0),
+        amount_paid: Number(row.amount_paid ?? 0),
 
-        payment_method:
-          row.payment_method || null,
+        payment_method: row.payment_method || null,
 
-        receipt_number:
-          row.receipt_number || null,
+        receipt_number: row.receipt_number || null,
 
-        payment_status:
-          row.payment_status,
+        payment_status: row.payment_status,
 
-        paid_at:
-          row.paid_at || null,
+        paid_at: row.paid_at || null,
       },
 
       registrar: {
-        status:
-          row.registrar_status,
+        status: row.registrar_status,
 
-        remarks:
-          row.registrar_remarks || null,
+        remarks: row.registrar_remarks || null,
 
-        started_at:
-          row.registrar_started_at || null,
+        started_at: row.registrar_started_at || null,
 
-        completed_at:
-          row.registrar_completed_at || null,
+        completed_at: row.registrar_completed_at || null,
       },
 
-      finance_remarks:
-        row.finance_remarks || null,
+      finance_remarks: row.finance_remarks || null,
 
-      created_at:
-        row.created_at,
+      created_at: row.created_at,
 
-      updated_at:
-        row.updated_at,
+      updated_at: row.updated_at,
     }));
 
     // ========================================================
@@ -323,7 +322,11 @@ router.get("/", async (req, res) => {
     const summary = {
       total: transactions.length,
 
+      pending_assessment: 0,
+
       pending_payment: 0,
+
+      requires_review: 0,
 
       paid: 0,
 
@@ -331,29 +334,58 @@ router.get("/", async (req, res) => {
 
       refunded: 0,
 
+      total_assessed: 0,
+
       total_outstanding: 0,
 
       total_paid: 0,
     };
 
     for (const transaction of transactions) {
-      const paymentStatus =
-        transaction.payment.payment_status;
+      const paymentStatus = transaction.payment.payment_status;
 
+      const assessmentStatus = transaction.assessment_status;
+
+      const assessment = transaction.assessment;
+
+      // Total assessed amount for active and paid tickets
+      if (
+        assessment?.assessment_completed === true &&
+        assessment?.amount_synchronized === true &&
+        ["Pending Payment", "Paid"].includes(paymentStatus)
+      ) {
+        summary.total_assessed += Number(assessment.assessed_amount);
+      }
+
+      // Separate assessment and payment requirements
       if (paymentStatus === "Pending Payment") {
-        summary.pending_payment += 1;
+        if (assessmentStatus === "PENDING_ASSESSMENT") {
+          summary.pending_assessment += 1;
+        } else if (transaction.permissions.can_proceed_to_payment) {
+          summary.pending_payment += 1;
 
-        summary.total_outstanding += Number(
-          transaction.payment.amount_due ?? 0,
-        );
+          summary.total_outstanding += Number(
+            transaction.payment.amount_due ?? 0,
+          );
+        } else if (
+          assessmentStatus === "LEGACY_TRANSACTION" &&
+          !transaction.requires_assessment
+        ) {
+          // Preserve separate legacy workflows
+          summary.pending_payment += 1;
+
+          summary.total_outstanding += Number(
+            transaction.payment.amount_due ?? 0,
+          );
+        } else {
+          summary.requires_review += 1;
+        }
       }
 
       if (paymentStatus === "Paid") {
         summary.paid += 1;
 
-        summary.total_paid += Number(
-          transaction.payment.amount_paid ?? 0,
-        );
+        summary.total_paid += Number(transaction.payment.amount_paid ?? 0);
       }
 
       if (paymentStatus === "Cancelled") {
@@ -365,14 +397,11 @@ router.get("/", async (req, res) => {
       }
     }
 
-    summary.total_outstanding = Number(
-      summary.total_outstanding.toFixed(2),
-    );
+    summary.total_assessed = Number(summary.total_assessed.toFixed(2));
 
-    summary.total_paid = Number(
-      summary.total_paid.toFixed(2),
-    );
+    summary.total_outstanding = Number(summary.total_outstanding.toFixed(2));
 
+    summary.total_paid = Number(summary.total_paid.toFixed(2));
     // ========================================================
     // 6. SUCCESS
     // ========================================================
@@ -385,8 +414,7 @@ router.get("/", async (req, res) => {
       student: {
         student_id: studentId,
 
-        student_number:
-          student.student_number,
+        student_number: student.student_number,
 
         student_name: [
           student.first_name,
@@ -402,18 +430,14 @@ router.get("/", async (req, res) => {
       transactions,
     });
   } catch (error) {
-    console.error(
-      "GET STUDENT FINANCE TRANSACTIONS ERROR:",
-      error,
-    );
+    console.error("GET STUDENT FINANCE TRANSACTIONS ERROR:", error);
 
     return res.status(500).json({
       success: false,
 
       code: "STUDENT_TRANSACTIONS_LOAD_FAILED",
 
-      message:
-        "Failed to load the student's Finance transactions.",
+      message: "Failed to load the student's Finance transactions.",
     });
   }
 });

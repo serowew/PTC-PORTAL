@@ -5,6 +5,7 @@ import academicRoutes from "./academicRecords.js";
 import profileRoutes from "./profile.js";
 import documentRequestRoutes from "./documentRequests.js";
 import transactionRoutes from "./transactions.js";
+import assessmentRoutes from "./assessments.js";
 import unifastRoutes from "./unifast.js";
 import tuitionRoutes from "./tuition.js";
 
@@ -25,5 +26,6 @@ router.use("/transactions", transactionRoutes);
 router.use("/unifast", unifastRoutes);
 
 router.use("/tuition", tuitionRoutes);
+router.use("/assessments", assessmentRoutes);
 
 export default router;

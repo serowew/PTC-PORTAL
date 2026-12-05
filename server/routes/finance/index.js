@@ -7,6 +7,7 @@ import unifastRouter from "./unifast.js";
 import ticketsRouter from "./tickets.js";
 import tuitionRouter from "./tuition.js";
 import assessmentRouter from "./assessment.js";
+import ticketAssessmentsRouter from "./ticketAssessments.js";
 const router = express.Router();
 
 // =====================================================
@@ -107,5 +108,8 @@ router.use("/unifast", unifastRouter);
 
 // Tuition assessments
 router.use("/assessment", assessmentRouter);
+
+// Transaction assessments
+router.use("/ticket-assessments", ticketAssessmentsRouter);
 
 export default router;

@@ -36,6 +36,7 @@ import Enrollmentmain from "../pages/student/Enrollment/Enrollmentmain";
 // Student pages — Document
 import RequestDocument from "../pages/student/Documents/RequestDocument";
 import DocumentRelease from "../pages/student/Documents/DocumentRelease";
+import StudentServiceAssessmentPreview from "../pages/student/Financial/StudentServiceAssessmentPreview";
 
 // Student pages — Settings
 import SettingUser from "../pages/student/Settings/Usermanagement";
@@ -82,6 +83,8 @@ import Payment from "../pages/admin/FinancialManagement/Payments";
 import Billing from "../pages/admin/FinancialManagement/Billings";
 import Scholarship from "../pages/admin/FinancialManagement/Scholarship";
 import FinancialReport from "../pages/admin/FinancialManagement/FinancialReport";
+import FinancePendingAssessments from "../pages/finance/FinancePendingAssessments";
+import FinanceAssessmentHistory from "../pages/finance/FinanceAssessmentHistory";
 
 // ── Admin: System Management ──
 import BackupManagement from "../pages/admin/System/BackupManagement";
@@ -370,6 +373,13 @@ export default function AppRoutes() {
         <Route
           path="/student/transactions"
           element={<StudentRoute element={<MyTransactions />} />}
+        />
+
+        <Route
+          path="/student/assessments/:assessmentId/slip"
+          element={
+            <StudentRoute element={<StudentServiceAssessmentPreview />} />
+          }
         />
 
         <Route
@@ -793,6 +803,16 @@ export default function AppRoutes() {
         <Route
           path="/finance/payment-history"
           element={<FinanceRoute element={<FinancePaymentHistory />} />}
+        />
+
+        <Route
+          path="/finance/assessments/pending"
+          element={<FinanceRoute element={<FinancePendingAssessments />} />}
+        />
+
+        <Route
+          path="/finance/assessments/history"
+          element={<FinanceRoute element={<FinanceAssessmentHistory />} />}
         />
 
         {/* Catch-all */}

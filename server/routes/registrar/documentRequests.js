@@ -27,7 +27,121 @@ function normalizeTicketNumber(value) {
     .toUpperCase();
 }
 
+// Verify document assessment and payment integrity
+function getDocumentProcessingValidation(row) {
+  const hasAssessment = row.assessment_id != null;
+
+  const assessedAmount =
+    row.assessed_amount == null ? null : Number(row.assessed_amount);
+
+  const amountDue = row.amount_due == null ? null : Number(row.amount_due);
+
+  const amountPaid = Number(row.amount_paid ?? 0);
+
+  const validMethod =
+    (row.assessment_method === "AUTOMATIC" && row.assessed_by === null) ||
+    (row.assessment_method === "MANUAL" && Number(row.assessed_by) > 0);
+
+  const assessmentCompleted =
+    hasAssessment &&
+    validMethod &&
+    assessedAmount !== null &&
+    Number.isFinite(assessedAmount) &&
+    assessedAmount > 0 &&
+    Boolean(row.assessed_at) &&
+    Boolean(row.officer_name_snapshot?.trim()) &&
+    Boolean(row.officer_position_snapshot?.trim());
+
+  const amountSynchronized =
+    assessmentCompleted &&
+    amountDue !== null &&
+    Number.isFinite(amountDue) &&
+    Math.round(assessedAmount * 100) === Math.round(amountDue * 100);
+
+  const paymentCompleted =
+    row.payment_status === "Paid" &&
+    amountDue !== null &&
+    amountDue > 0 &&
+    Number.isFinite(amountPaid) &&
+    Math.round(amountPaid * 100) === Math.round(amountDue * 100) &&
+    Boolean(row.receipt_number?.trim()) &&
+    Boolean(row.payment_method) &&
+    Number(row.paid_by) > 0 &&
+    Boolean(row.paid_at);
+
+  const validDocumentOwner =
+    Number(row.request_student_id) === Number(row.student_id);
+
+  let blockingCode = null;
+  let blockingMessage = null;
+
+  if (!validDocumentOwner || row.workflow_type !== "DOCUMENT_REQUEST") {
+    blockingCode = "INVALID_DOCUMENT_REQUEST_LINK";
+    blockingMessage = "The linked document request is invalid.";
+  } else if (
+    row.cancelled_at ||
+    row.payment_status === "Cancelled" ||
+    row.registrar_status === "Cancelled"
+  ) {
+    blockingCode = "DOCUMENT_REQUEST_CANCELLED";
+    blockingMessage = "This document request has been cancelled.";
+  } else if (row.payment_status !== "Paid") {
+    blockingCode = "PAYMENT_NOT_COMPLETED";
+    blockingMessage =
+      "Finance must complete payment before Registrar processing.";
+  } else if (!hasAssessment) {
+    blockingCode = "ASSESSMENT_RECORD_REQUIRED";
+    blockingMessage =
+      "This paid document request requires Finance assessment verification.";
+  } else if (!assessmentCompleted) {
+    blockingCode = "ASSESSMENT_NOT_COMPLETED";
+    blockingMessage = "The document assessment is incomplete or invalid.";
+  } else if (!amountSynchronized) {
+    blockingCode = "ASSESSMENT_AMOUNT_MISMATCH";
+    blockingMessage = "The ticket amount does not match the assessment.";
+  } else if (!paymentCompleted) {
+    blockingCode = "DOCUMENT_PAYMENT_INCONSISTENT";
+    blockingMessage = "The recorded payment requires Finance verification.";
+  }
+
+  const canProcess = blockingCode === null;
+
+  let assessmentStatus;
+
+  if (!hasAssessment) {
+    assessmentStatus = "MISSING_ASSESSMENT";
+  } else if (!assessmentCompleted) {
+    assessmentStatus = "PENDING_ASSESSMENT";
+  } else if (!amountSynchronized) {
+    assessmentStatus = "ASSESSMENT_INCONSISTENT";
+  } else {
+    assessmentStatus = "ASSESSED";
+  }
+
+  return {
+    assessment_status: assessmentStatus,
+
+    assessment_completed: assessmentCompleted,
+
+    amount_synchronized: amountSynchronized,
+
+    payment_verified: paymentCompleted,
+
+    blocking_code: blockingCode,
+
+    blocking_message: blockingMessage,
+
+    can_start_processing:
+      canProcess && row.registrar_status === "Ready for Processing",
+
+    can_complete_processing:
+      canProcess && row.registrar_status === "Processing",
+  };
+}
+
 function mapRegistrarRequest(row) {
+  const validation = getDocumentProcessingValidation(row);
+
   return {
     ticket_id: Number(row.ticket_id),
 
@@ -45,6 +159,59 @@ function mapRegistrarRequest(row) {
       transaction_code: row.transaction_code,
 
       transaction_name: row.transaction_name,
+
+      workflow_type: row.workflow_type,
+
+      payment_description: row.payment_description || row.transaction_name,
+    },
+
+    assessment:
+      row.assessment_id == null
+        ? null
+        : {
+            assessment_id: Number(row.assessment_id),
+
+            assessment_status: validation.assessment_status,
+
+            assessment_method: row.assessment_method,
+
+            payment_category: row.payment_category,
+
+            payment_description: row.payment_description,
+
+            last_attendance_at_ptc: row.last_attendance_at_ptc,
+
+            assessed_amount:
+              row.assessed_amount == null ? null : Number(row.assessed_amount),
+
+            assessed_by:
+              row.assessed_by == null ? null : Number(row.assessed_by),
+
+            assessed_at: row.assessed_at,
+
+            officer_name: row.officer_name_snapshot,
+
+            officer_position: row.officer_position_snapshot,
+
+            assessment_completed: validation.assessment_completed,
+
+            amount_synchronized: validation.amount_synchronized,
+          },
+
+    processing_validation: {
+      assessment_status: validation.assessment_status,
+
+      payment_verified: validation.payment_verified,
+
+      blocking_code: validation.blocking_code,
+
+      blocking_message: validation.blocking_message,
+    },
+
+    permissions: {
+      can_start_processing: validation.can_start_processing,
+
+      can_complete_processing: validation.can_complete_processing,
     },
 
     document_request: {
@@ -86,6 +253,9 @@ function mapRegistrarRequest(row) {
       copies: Number(row.copies || 1),
 
       requested_at: row.requested_at || null,
+      cancelled_at: row.cancelled_at || null,
+
+      cancellation_reason: row.cancellation_reason || null,
     },
 
     payment: {
@@ -149,6 +319,25 @@ const DOCUMENT_REQUEST_SELECT = `
     ftt.transaction_code,
     ftt.transaction_name,
 
+    ftt.workflow_type,
+
+fta.assessment_id,
+fta.payment_category,
+fta.payment_description,
+fta.last_attendance_at_ptc,
+fta.assessed_amount,
+fta.assessment_method,
+fta.assessed_by,
+fta.assessed_at,
+fta.officer_name_snapshot,
+fta.officer_position_snapshot,
+
+sdr.student_id AS request_student_id,
+sdr.cancelled_at,
+sdr.cancellation_reason,
+
+ft.paid_by,
+
     sdr.request_id,
     sdr.request_number,
     sdr.document_type,
@@ -191,6 +380,9 @@ const DOCUMENT_REQUEST_SELECT = `
   INNER JOIN finance_transaction_types ftt
     ON ftt.transaction_type_id =
        ft.transaction_type_id
+
+       LEFT JOIN finance_ticket_assessments fta
+  ON fta.ticket_id = ft.ticket_id
 
   INNER JOIN students s
     ON s.student_id =
@@ -438,66 +630,40 @@ router.patch("/:ticketNumber/start", async (req, res) => {
 
     const [rows] = await connection.execute(
       `
-            SELECT
-              ft.ticket_id,
-              ft.ticket_number,
+    ${DOCUMENT_REQUEST_SELECT}
 
-              ft.payment_status,
-              ft.registrar_status,
+    WHERE ft.ticket_number = ?
+      AND ft.document_request_id IS NOT NULL
 
-              ft.document_request_id,
+    LIMIT 1
 
-              sdr.request_number,
-              sdr.document_type,
-              sdr.enrollment_id,
-
-              s.student_number,
-
-              TRIM(
-                CONCAT_WS(
-                  ' ',
-                  s.first_name,
-                  NULLIF(
-                    s.middle_name,
-                    ''
-                  ),
-                  s.last_name
-                )
-              ) AS student_name
-
-            FROM finance_tickets ft
-
-            INNER JOIN
-              student_document_requests sdr
-                ON sdr.request_id =
-                   ft.document_request_id
-
-            INNER JOIN students s
-              ON s.student_id =
-                 ft.student_id
-
-            WHERE ft.ticket_number = ?
-
-            LIMIT 1
-
-            FOR UPDATE
-          `,
+    FOR UPDATE
+  `,
       [ticketNumber],
     );
 
-    if (rows.length === 0) {
+    const request = rows[0];
+
+    // Validate assessment and recorded payment
+    const validation = getDocumentProcessingValidation(request);
+
+    if (validation.blocking_code !== null) {
       await connection.rollback();
 
-      return res.status(404).json({
+      return res.status(409).json({
         success: false,
 
-        code: "DOCUMENT_REQUEST_NOT_FOUND",
+        code: validation.blocking_code,
 
-        message: "Document request was not found.",
+        message: validation.blocking_message,
+
+        assessment_status: validation.assessment_status,
+
+        payment_status: request.payment_status,
+
+        registrar_status: request.registrar_status,
       });
     }
-
-    const request = rows[0];
 
     // ========================================================
     // PAYMENT MUST BE PAID
@@ -698,64 +864,39 @@ router.patch("/:ticketNumber/complete", async (req, res) => {
 
     const [rows] = await connection.execute(
       `
-            SELECT
-              ft.ticket_id,
-              ft.ticket_number,
+    ${DOCUMENT_REQUEST_SELECT}
 
-              ft.payment_status,
-              ft.registrar_status,
+    WHERE ft.ticket_number = ?
+      AND ft.document_request_id IS NOT NULL
 
-              sdr.request_number,
-              sdr.document_type,
-              sdr.enrollment_id,
+    LIMIT 1
 
-              s.student_number,
-
-              TRIM(
-                CONCAT_WS(
-                  ' ',
-                  s.first_name,
-                  NULLIF(
-                    s.middle_name,
-                    ''
-                  ),
-                  s.last_name
-                )
-              ) AS student_name
-
-            FROM finance_tickets ft
-
-            INNER JOIN
-              student_document_requests sdr
-                ON sdr.request_id =
-                   ft.document_request_id
-
-            INNER JOIN students s
-              ON s.student_id =
-                 ft.student_id
-
-            WHERE ft.ticket_number = ?
-
-            LIMIT 1
-
-            FOR UPDATE
-          `,
+    FOR UPDATE
+  `,
       [ticketNumber],
     );
+    const request = rows[0];
 
-    if (rows.length === 0) {
+    // Revalidate assessment and payment before completion
+    const validation = getDocumentProcessingValidation(request);
+
+    if (validation.blocking_code !== null) {
       await connection.rollback();
 
-      return res.status(404).json({
+      return res.status(409).json({
         success: false,
 
-        code: "DOCUMENT_REQUEST_NOT_FOUND",
+        code: validation.blocking_code,
 
-        message: "Document request was not found.",
+        message: validation.blocking_message,
+
+        assessment_status: validation.assessment_status,
+
+        payment_status: request.payment_status,
+
+        registrar_status: request.registrar_status,
       });
     }
-
-    const request = rows[0];
 
     if (request.payment_status !== "Paid") {
       await connection.rollback();

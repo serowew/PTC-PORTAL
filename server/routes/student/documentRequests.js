@@ -4,9 +4,27 @@ import crypto from "node:crypto";
 import express from "express";
 import db from "../../db.js";
 
+import {
+  ticketAssessmentError,
+  validateLastAttendance,
+  validateAssessmentId,
+  getAssessmentTransactionType,
+  createStudentTicketAssessment,
+  buildTransactionAssessment,
+} from "../../services/ticketAssessment.service.js";
 const router = express.Router();
 
-const ALLOWED_DOCUMENT_TYPES = new Set(["COR", "COG"]);
+const ALLOWED_DOCUMENT_TYPES = new Set([
+  "COR",
+  "COG",
+  "CERTIFICATION",
+  "HD",
+  "CAV",
+  "CTC",
+  "TOR",
+]);
+
+const ENROLLMENT_REQUIRED_DOCUMENT_TYPES = new Set(["COR", "COG"]);
 
 // ============================================================
 // HELPERS
@@ -207,12 +225,30 @@ router.get("/", async (req, res) => {
           sdr.requested_at,
           sdr.cancelled_at,
           sdr.cancellation_reason,
+ft.ticket_id,
+ft.ticket_number,
+ft.document_request_id,
 
-          ft.ticket_id,
-          ft.ticket_number,
+ftt.workflow_type,
 
-          ft.amount_due,
-          ft.amount_paid,
+fta.assessment_id,
+fta.last_attendance_at_ptc,
+fta.student_name_snapshot,
+fta.student_number_snapshot,
+fta.program_year_section_snapshot,
+fta.payment_category,
+fta.payment_description,
+fta.assessed_amount,
+fta.assessment_method,
+fta.assessed_by,
+fta.assessed_at,
+fta.officer_name_snapshot,
+fta.officer_position_snapshot,
+
+ft.paid_by,
+
+ft.amount_due,
+ft.amount_paid,
 
           ft.payment_method,
           ft.receipt_number,
@@ -229,8 +265,15 @@ router.get("/", async (req, res) => {
 
         FROM student_document_requests sdr
 
-        INNER JOIN finance_tickets ft
-          ON ft.document_request_id = sdr.request_id
+   INNER JOIN finance_tickets ft
+  ON ft.document_request_id = sdr.request_id
+  AND ft.student_id = sdr.student_id
+
+INNER JOIN finance_transaction_types ftt
+  ON ftt.transaction_type_id = ft.transaction_type_id
+
+LEFT JOIN finance_ticket_assessments fta
+  ON fta.ticket_id = ft.ticket_id
 
         LEFT JOIN enrollments e
           ON e.enrollment_id = sdr.enrollment_id
@@ -241,11 +284,20 @@ router.get("/", async (req, res) => {
         LEFT JOIN semesters sem
           ON sem.semester_id = e.semester_id
 
-        WHERE sdr.student_id = ?
+      WHERE sdr.student_id = ?
 
-          AND ft.registrar_status NOT IN ('Done', 'Cancelled')
+  AND sdr.cancelled_at IS NULL
 
-          AND ft.payment_status <> 'Cancelled'
+  AND ft.registrar_status IN (
+    'Pending',
+    'Ready for Processing',
+    'Processing'
+  )
+
+  AND ft.payment_status IN (
+    'Pending Payment',
+    'Paid'
+  )
 
         ORDER BY
           sdr.request_id DESC
@@ -270,9 +322,7 @@ router.get("/", async (req, res) => {
 
             academic_year: row.academic_year || null,
 
-            semester_id: row.semester_id
-              ? Number(row.semester_id)
-              : null,
+            semester_id: row.semester_id ? Number(row.semester_id) : null,
 
             semester_name: row.semester_name || null,
 
@@ -295,6 +345,8 @@ router.get("/", async (req, res) => {
       ticket_id: Number(row.ticket_id),
 
       ticket_number: row.ticket_number,
+
+      ...buildTransactionAssessment(row),
 
       amount_due: row.amount_due,
 
@@ -354,10 +406,7 @@ router.get("/", async (req, res) => {
 
       message: "Failed to load document requests.",
 
-      error:
-        process.env.NODE_ENV === "development"
-          ? error.message
-          : undefined,
+      error: process.env.NODE_ENV === "development" ? error.message : undefined,
     });
   }
 });
@@ -417,7 +466,7 @@ router.post("/", async (req, res) => {
 
       code: "INVALID_DOCUMENT_TYPE",
 
-      message: "Document type must be COR or COG.",
+      message: "The selected document type is not supported.",
     });
   }
 
@@ -425,9 +474,35 @@ router.post("/", async (req, res) => {
   // ENROLLMENT ID
   // ==========================================================
 
-  const enrollmentId = toPositiveInt(req.body?.enrollment_id);
+  const rawEnrollmentId = req.body?.enrollment_id;
 
-  if (!enrollmentId) {
+  const hasEnrollmentId =
+    rawEnrollmentId !== undefined &&
+    rawEnrollmentId !== null &&
+    rawEnrollmentId !== "";
+
+  let enrollmentId = null;
+
+  if (hasEnrollmentId) {
+    try {
+      enrollmentId = validateAssessmentId(
+        rawEnrollmentId,
+        "INVALID_ENROLLMENT_ID",
+        "The selected enrollment is invalid.",
+      );
+    } catch (error) {
+      return res.status(400).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+    }
+  }
+
+  if (
+    ENROLLMENT_REQUIRED_DOCUMENT_TYPES.has(documentType) &&
+    enrollmentId === null
+  ) {
     return res.status(400).json({
       success: false,
 
@@ -437,7 +512,6 @@ router.post("/", async (req, res) => {
         "Please select an approved academic period for this document request.",
     });
   }
-
   // ==========================================================
   // PURPOSE
   // ==========================================================
@@ -459,14 +533,17 @@ router.post("/", async (req, res) => {
 
       code: "INVALID_COPY_COUNT",
 
-      message:
-        "Copies must be a whole number greater than or equal to 1.",
+      message: "Copies must be a whole number greater than or equal to 1.",
     });
   }
 
   let connection;
 
   try {
+    const lastAttendance = validateLastAttendance(
+      req.body?.last_attendance_at_ptc,
+    );
+
     connection = await db.getConnection();
 
     await connection.beginTransaction();
@@ -504,8 +581,7 @@ router.post("/", async (req, res) => {
 
         code: "STUDENT_PROFILE_NOT_FOUND",
 
-        message:
-          "No Student profile is connected to this account.",
+        message: "No Student profile is connected to this account.",
       });
     }
 
@@ -517,75 +593,78 @@ router.post("/", async (req, res) => {
     // 2. VALIDATE REQUESTED ENROLLMENT
     // ========================================================
 
-    const [enrollmentRows] = await connection.execute(
-      `
-        SELECT
-          e.enrollment_id,
-          e.student_id,
+    let enrollment = null;
 
-          e.academic_year_id,
-          ay.academic_year,
+    if (enrollmentId !== null) {
+      const [enrollmentRows] = await connection.execute(
+        `
+      SELECT
+        e.enrollment_id,
+        e.student_id,
 
-          e.semester_id,
-          sem.semester_name,
+        e.academic_year_id,
+        ay.academic_year,
 
-          e.enrollment_status,
+        e.semester_id,
+        sem.semester_name,
 
-          e.approved_by,
-          e.approved_at
+        e.enrollment_status,
 
-        FROM enrollments e
+        e.approved_by,
+        e.approved_at
 
-        INNER JOIN academic_years ay
-          ON ay.academic_year_id = e.academic_year_id
+      FROM enrollments e
 
-        INNER JOIN semesters sem
-          ON sem.semester_id = e.semester_id
+      INNER JOIN academic_years ay
+        ON ay.academic_year_id = e.academic_year_id
 
-        WHERE e.enrollment_id = ?
-          AND e.student_id = ?
+      INNER JOIN semesters sem
+        ON sem.semester_id = e.semester_id
 
-        LIMIT 1
+      WHERE e.enrollment_id = ?
+        AND e.student_id = ?
 
-        FOR UPDATE
-      `,
-      [enrollmentId, studentId],
-    );
+      LIMIT 1
 
-    if (enrollmentRows.length === 0) {
-      await connection.rollback();
+      FOR UPDATE
+    `,
+        [enrollmentId, studentId],
+      );
 
-      return res.status(404).json({
-        success: false,
+      if (enrollmentRows.length === 0) {
+        await connection.rollback();
 
-        code: "ENROLLMENT_NOT_FOUND",
+        return res.status(404).json({
+          success: false,
 
-        message:
-          "The selected enrollment does not belong to your Student account.",
-      });
+          code: "ENROLLMENT_NOT_FOUND",
+
+          message:
+            "The selected enrollment does not belong to your Student account.",
+        });
+      }
+
+      enrollment = enrollmentRows[0];
+
+      if (enrollment.enrollment_status !== "Approved") {
+        await connection.rollback();
+
+        return res.status(409).json({
+          success: false,
+
+          code: "ENROLLMENT_NOT_APPROVED",
+
+          message:
+            "Only an approved enrollment can be used for this document request.",
+
+          enrollment: {
+            enrollment_id: Number(enrollment.enrollment_id),
+
+            enrollment_status: enrollment.enrollment_status,
+          },
+        });
+      }
     }
-
-    const enrollment = enrollmentRows[0];
-
-    if (enrollment.enrollment_status !== "Approved") {
-      await connection.rollback();
-
-      return res.status(409).json({
-        success: false,
-
-        code: "ENROLLMENT_NOT_APPROVED",
-
-        message:
-          "Only an approved enrollment can be used for a COR or COG request.",
-
-        enrollment: {
-          enrollment_id: Number(enrollment.enrollment_id),
-
-          enrollment_status: enrollment.enrollment_status,
-        },
-      });
-    }
-
     // ========================================================
     // 3. LOAD FINANCE TRANSACTION TYPE
     // ========================================================
@@ -616,12 +695,27 @@ router.post("/", async (req, res) => {
 
         code: "TRANSACTION_TYPE_UNAVAILABLE",
 
-        message:
-          `${documentType} requests are currently unavailable.`,
+        message: `${documentType} requests are currently unavailable.`,
       });
     }
 
-    const transactionType = typeRows[0];
+    const transactionType = await getAssessmentTransactionType({
+      transactionTypeId: typeRows[0].transaction_type_id,
+      requester: "STUDENT",
+      executor: connection,
+      lockForWrite: true,
+    });
+
+    if (
+      transactionType.workflow_type !== "DOCUMENT_REQUEST" ||
+      Number(transactionType.requires_grade_reference) !== 0
+    ) {
+      throw ticketAssessmentError(
+        409,
+        "INVALID_DOCUMENT_ASSESSMENT_WORKFLOW",
+        "This transaction is not configured for document assessment.",
+      );
+    }
 
     // ========================================================
     // 4. PREVENT DUPLICATE ACTIVE REQUEST
@@ -666,10 +760,11 @@ router.post("/", async (req, res) => {
 
           AND sdr.document_type = ?
 
-          AND (
-            sdr.enrollment_id = ?
-            OR sdr.enrollment_id IS NULL
-          )
+        AND (
+  ? IS NULL
+  OR sdr.enrollment_id = ?
+  OR sdr.enrollment_id IS NULL
+)
 
           AND sdr.cancelled_at IS NULL
 
@@ -690,7 +785,7 @@ router.post("/", async (req, res) => {
 
         FOR UPDATE
       `,
-      [studentId, documentType, enrollmentId],
+      [studentId, documentType, enrollmentId, enrollmentId],
     );
 
     if (activeRows.length > 0) {
@@ -733,8 +828,7 @@ router.post("/", async (req, res) => {
     // 5. CREATE STUDENT DOCUMENT REQUEST
     // ========================================================
 
-    const tempRequestNumber =
-      temporaryRequestNumber(documentType);
+    const tempRequestNumber = temporaryRequestNumber(documentType);
 
     const [requestResult] = await connection.execute(
       `
@@ -764,12 +858,7 @@ router.post("/", async (req, res) => {
 
     const year = new Date().getFullYear();
 
-    const requestNumber = publicNumber(
-      "REQ",
-      documentType,
-      year,
-      requestId,
-    );
+    const requestNumber = publicNumber("REQ", documentType, year, requestId);
 
     await connection.execute(
       `
@@ -786,18 +875,9 @@ router.post("/", async (req, res) => {
     // 6. CREATE FINANCE TICKET
     // ========================================================
 
-    const ticketNumber = publicNumber(
-      "FIN",
-      documentType,
-      year,
-      requestId,
-    );
+    const ticketNumber = publicNumber("FIN", documentType, year, requestId);
 
-    const amountDue =
-      transactionType.default_amount === null ||
-      transactionType.default_amount === undefined
-        ? null
-        : Number(transactionType.default_amount);
+    let amountDue = null;
 
     const [ticketResult] = await connection.execute(
       `
@@ -852,6 +932,28 @@ router.post("/", async (req, res) => {
     const ticketId = Number(ticketResult.insertId);
 
     // ========================================================
+    // 7. CREATE DOCUMENT ASSESSMENT
+    // ========================================================
+
+    const assessment = await createStudentTicketAssessment({
+      connection,
+      ticketId,
+      authenticatedUser: req.user,
+      lastAttendance,
+      customDescription: null,
+
+      automaticOfficer: {
+        name: process.env.TICKET_ASSESSMENT_OFFICER_NAME,
+        position: process.env.TICKET_ASSESSMENT_OFFICER_POSITION,
+      },
+    });
+
+    amountDue =
+      assessment.assessed_amount === null
+        ? null
+        : Number(assessment.assessed_amount);
+
+    // ========================================================
     // COMMIT
     // ========================================================
 
@@ -875,7 +977,9 @@ router.post("/", async (req, res) => {
       code: "DOCUMENT_REQUEST_CREATED",
 
       message:
-        `${documentType} request for ${enrollment.academic_year} — ${enrollment.semester_name} created successfully. Present the Finance ticket to the Cashier for payment.`,
+        assessment.assessment_status === "ASSESSED"
+          ? `${documentType} request and assessment created successfully.`
+          : `${documentType} request submitted for Finance assessment.`,
 
       request: {
         request_id: requestId,
@@ -886,20 +990,19 @@ router.post("/", async (req, res) => {
 
         enrollment_id: enrollmentId,
 
-        academic_period: {
-          academic_year_id: Number(
-            enrollment.academic_year_id,
-          ),
+        academic_period: enrollment
+          ? {
+              academic_year_id: Number(enrollment.academic_year_id),
 
-          academic_year: enrollment.academic_year,
+              academic_year: enrollment.academic_year,
 
-          semester_id: Number(enrollment.semester_id),
+              semester_id: Number(enrollment.semester_id),
 
-          semester_name: enrollment.semester_name,
+              semester_name: enrollment.semester_name,
 
-          enrollment_status:
-            enrollment.enrollment_status,
-        },
+              enrollment_status: enrollment.enrollment_status,
+            }
+          : null,
 
         purpose,
 
@@ -922,6 +1025,25 @@ router.post("/", async (req, res) => {
         registrar_status: "Pending",
       },
 
+      assessment: {
+        assessment_id: assessment.assessment_id,
+
+        assessment_status: assessment.assessment_status,
+
+        assessment_method: assessment.assessment_method,
+
+        configured_assessment_method: assessment.configured_assessment_method,
+
+        payment_category: assessment.payment_category,
+
+        payment_description: assessment.payment_description,
+
+        last_attendance_at_ptc: assessment.last_attendance_at_ptc,
+
+        assessed_amount: assessment.assessed_amount,
+
+        can_proceed_to_payment: assessment.can_proceed_to_payment,
+      },
       student: {
         student_id: studentId,
 
@@ -935,30 +1057,34 @@ router.post("/", async (req, res) => {
       try {
         await connection.rollback();
       } catch (rollbackError) {
-        console.error(
-          "CREATE DOCUMENT REQUEST ROLLBACK ERROR:",
-          rollbackError,
-        );
+        console.error("CREATE DOCUMENT REQUEST ROLLBACK ERROR:", rollbackError);
       }
     }
 
-    console.error(
-      "CREATE STUDENT DOCUMENT REQUEST ERROR:",
-      error,
-    );
+    console.error("CREATE STUDENT DOCUMENT REQUEST ERROR:", error);
+
+    if (
+      Number.isInteger(error.status) &&
+      error.status >= 400 &&
+      error.status < 500
+    ) {
+      return res.status(error.status).json({
+        success: false,
+
+        code: error.code,
+
+        message: error.message,
+      });
+    }
 
     return res.status(500).json({
       success: false,
 
       code: "DOCUMENT_REQUEST_CREATE_FAILED",
 
-      message:
-        "Failed to create the document request and Finance ticket.",
+      message: "Failed to create the document request and Finance ticket.",
 
-      error:
-        process.env.NODE_ENV === "development"
-          ? error.message
-          : undefined,
+      error: process.env.NODE_ENV === "development" ? error.message : undefined,
     });
   } finally {
     if (connection) {

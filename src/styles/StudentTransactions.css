@@ -938,7 +938,6 @@
   }
 }
 
-
 /* Page layout */
 .dashboard-wrapper:has(.my-transactions) {
   --ptc-canvas-pattern: none;
@@ -966,12 +965,24 @@
   margin: 0;
   gap: calc(18px * var(--mt-space));
   background: #ffffff;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
 }
 .my-transactions button,
 .my-transactions input,
-.my-transactions select { font-family: inherit; }
-.my-transactions :is(button,input,select):focus-visible { outline: 3px solid #75be94; outline-offset: 2px; }
+.my-transactions select {
+  font-family: inherit;
+}
+.my-transactions :is(button, input, select):focus-visible {
+  outline: 3px solid #75be94;
+  outline-offset: 2px;
+}
 
 /* Header */
 .my-transactions .my-transactions__hero {
@@ -983,28 +994,35 @@
   box-shadow: none;
   color: #f6fff9;
 }
-.my-transactions .my-transactions__hero::after { content: none; display: none; }
+.my-transactions .my-transactions__hero::after {
+  content: none;
+  display: none;
+}
 .my-transactions .my-transactions__eyebrow {
   margin-bottom: calc(11px * var(--mt-space));
   color: #f6fff9;
   font-size: calc(12px * var(--mt-font));
   font-weight: 750;
-  letter-spacing: .045em;
+  letter-spacing: 0.045em;
 }
 .my-transactions .my-transactions__eyebrow svg {
   box-sizing: content-box;
   padding: 7px;
-  border: 1px solid rgba(255,255,255,.3);
+  border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 9px;
-  background: rgba(255,255,255,.12);
+  background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }
 .my-transactions .my-transactions__hero h1 {
   color: #f6fff9;
-  font-size: clamp(calc(27px * var(--mt-font)), 3vw, calc(40px * var(--mt-font)));
+  font-size: clamp(
+    calc(27px * var(--mt-font)),
+    3vw,
+    calc(40px * var(--mt-font))
+  );
   font-weight: 760;
   line-height: 1.17;
-  letter-spacing: -.025em;
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
 .my-transactions .my-transactions__hero-copy > p {
@@ -1015,8 +1033,8 @@
 }
 .my-transactions .my-transactions__student-number {
   color: #fff;
-  background: rgba(255,255,255,.14);
-  border-color: rgba(255,255,255,.3);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.3);
   font-size: calc(12px * var(--mt-font));
 }
 .my-transactions .my-transactions__student-name {
@@ -1025,12 +1043,14 @@
 }
 .my-transactions .my-transactions__hero-icon {
   color: #fff;
-  background: rgba(255,255,255,.12);
-  border: 1px solid rgba(255,255,255,.3);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 /* Summary */
-.my-transactions .my-transactions__summary-grid { gap: calc(12px * var(--mt-space)); }
+.my-transactions .my-transactions__summary-grid {
+  gap: calc(12px * var(--mt-space));
+}
 .my-transactions .my-transactions__summary-card {
   min-height: calc(104px * var(--mt-space));
   padding: calc(17px * var(--mt-space));
@@ -1038,11 +1058,17 @@
   border-left: 4px solid #0d9253;
   border-radius: 13px;
   background: var(--mt-surface);
-  box-shadow: 0 3px 14px rgba(18,48,30,.045);
+  box-shadow: 0 3px 14px rgba(18, 48, 30, 0.045);
 }
-.my-transactions .my-transactions__summary-card:nth-child(2) { border-left-color: #c68a0a; }
-.my-transactions .my-transactions__summary-card:nth-child(3) { border-left-color: #2563eb; }
-.my-transactions .my-transactions__summary-card:nth-child(4) { border-left-color: #8438e6; }
+.my-transactions .my-transactions__summary-card:nth-child(2) {
+  border-left-color: #c68a0a;
+}
+.my-transactions .my-transactions__summary-card:nth-child(3) {
+  border-left-color: #2563eb;
+}
+.my-transactions .my-transactions__summary-card:nth-child(4) {
+  border-left-color: #8438e6;
+}
 .my-transactions .my-transactions__summary-title {
   color: var(--mt-muted);
   font-size: calc(12px * var(--mt-font));
@@ -1054,16 +1080,37 @@
   font-weight: 770;
   font-variant-numeric: tabular-nums;
 }
-.my-transactions .my-transactions__summary-subtitle { color: var(--mt-muted); font-size: calc(11px * var(--mt-font)); }
+.my-transactions .my-transactions__summary-subtitle {
+  color: var(--mt-muted);
+  font-size: calc(11px * var(--mt-font));
+}
 .my-transactions .my-transactions__summary-icon {
   color: #0d9253;
   background: #e7f5ec;
   border: 1px solid #cce5d5;
   border-radius: 10px;
 }
-.my-transactions .my-transactions__summary-card:nth-child(2) .my-transactions__summary-icon { color: #a47622; background: #fff1e4; border-color: #efdfb5; }
-.my-transactions .my-transactions__summary-card:nth-child(3) .my-transactions__summary-icon { color: #2563eb; background: #eaf1fb; border-color: #c9dfef; }
-.my-transactions .my-transactions__summary-card:nth-child(4) .my-transactions__summary-icon { color: #8438e6; background: #f0ebfa; border-color: #ddd0f2; }
+.my-transactions
+  .my-transactions__summary-card:nth-child(2)
+  .my-transactions__summary-icon {
+  color: #a47622;
+  background: #fff1e4;
+  border-color: #efdfb5;
+}
+.my-transactions
+  .my-transactions__summary-card:nth-child(3)
+  .my-transactions__summary-icon {
+  color: #2563eb;
+  background: #eaf1fb;
+  border-color: #c9dfef;
+}
+.my-transactions
+  .my-transactions__summary-card:nth-child(4)
+  .my-transactions__summary-icon {
+  color: #8438e6;
+  background: #f0ebfa;
+  border-color: #ddd0f2;
+}
 
 /* History */
 .my-transactions .my-transactions__history-card,
@@ -1073,75 +1120,181 @@
   background: var(--mt-surface);
   border: 1px solid var(--mt-border);
   border-radius: 14px;
-  box-shadow: 0 3px 14px rgba(18,48,30,.045);
+  box-shadow: 0 3px 14px rgba(18, 48, 30, 0.045);
 }
-.my-transactions .my-transactions__history-card { padding: calc(21px * var(--mt-space)); }
-.my-transactions .my-transactions__history-heading { border-bottom: 1px solid var(--mt-border); padding-bottom: calc(15px * var(--mt-space)); }
-.my-transactions .my-transactions__history-heading h2 { color: var(--mt-text); font-size: calc(20px * var(--mt-font)); font-weight: 760; }
-.my-transactions .my-transactions__history-heading p { color: var(--mt-muted); font-size: calc(12px * var(--mt-font)); }
-.my-transactions .my-transactions__section-kicker { color: #0d7444; font-size: calc(11px * var(--mt-font)); font-weight: 760; }
-.my-transactions .my-transactions__refresh-button {
-  border-color: #c4dcca; background: #eaf6ef; color: #095f37;
+.my-transactions .my-transactions__history-card {
+  padding: calc(21px * var(--mt-space));
+}
+.my-transactions .my-transactions__history-heading {
+  border-bottom: 1px solid var(--mt-border);
+  padding-bottom: calc(15px * var(--mt-space));
+}
+.my-transactions .my-transactions__history-heading h2 {
+  color: var(--mt-text);
+  font-size: calc(20px * var(--mt-font));
+  font-weight: 760;
+}
+.my-transactions .my-transactions__history-heading p {
+  color: var(--mt-muted);
   font-size: calc(12px * var(--mt-font));
 }
-.my-transactions .my-transactions__refresh-button:hover:not(:disabled) { background: #dff1e5; border-color: #9ec7ad; }
-.my-transactions .my-transactions__filters { gap: calc(12px * var(--mt-space)); }
+.my-transactions .my-transactions__section-kicker {
+  color: #0d7444;
+  font-size: calc(11px * var(--mt-font));
+  font-weight: 760;
+}
+.my-transactions .my-transactions__refresh-button {
+  border-color: #c4dcca;
+  background: #eaf6ef;
+  color: #095f37;
+  font-size: calc(12px * var(--mt-font));
+}
+.my-transactions .my-transactions__refresh-button:hover:not(:disabled) {
+  background: #dff1e5;
+  border-color: #9ec7ad;
+}
+.my-transactions .my-transactions__filters {
+  gap: calc(12px * var(--mt-space));
+}
 .my-transactions .my-transactions__search input,
 .my-transactions .my-transactions__status-select {
-  min-width: 0; color: var(--mt-text); border-color: var(--mt-border);
-  background: var(--mt-surface); font-size: calc(12px * var(--mt-font));
+  min-width: 0;
+  color: var(--mt-text);
+  border-color: var(--mt-border);
+  background: var(--mt-surface);
+  font-size: calc(12px * var(--mt-font));
 }
-.my-transactions .my-transactions__search input::placeholder { color: #708277; }
+.my-transactions .my-transactions__search input::placeholder {
+  color: #708277;
+}
 .my-transactions .my-transactions__search input:focus,
-.my-transactions .my-transactions__status-select:focus { border-color: #159452; box-shadow: 0 0 0 3px rgba(21,148,82,.14); }
-.my-transactions .my-transactions__state-content strong,
-.my-transactions .my-transactions__state-card h3 { color: var(--mt-text); font-size: calc(14px * var(--mt-font)); }
-.my-transactions .my-transactions__state-content span,
-.my-transactions .my-transactions__state-card p { color: var(--mt-muted); font-size: calc(12px * var(--mt-font)); }
-.my-transactions .my-transactions__list { gap: calc(12px * var(--mt-space)); }
-.my-transactions .my-transactions__transaction-card {
-  min-width: 0; padding: calc(17px * var(--mt-space));
-  border: 1px solid var(--mt-border); border-left: 4px solid #0d9253;
-  border-radius: 12px; background: var(--mt-surface);
-  box-shadow: 0 3px 14px rgba(18,48,30,.035);
+.my-transactions .my-transactions__status-select:focus {
+  border-color: #159452;
+  box-shadow: 0 0 0 3px rgba(21, 148, 82, 0.14);
 }
-.my-transactions .my-transactions__transaction-card:hover { background: #f4faf6; border-color: #9fcbaf; }
-.my-transactions .my-transactions__transaction-card-content h3 { color: var(--mt-text); font-size: calc(14px * var(--mt-font)); overflow-wrap: anywhere; }
-.my-transactions .my-transactions__transaction-card-content p { color: var(--mt-muted); font-size: calc(12px * var(--mt-font)); overflow-wrap: anywhere; }
-.my-transactions .my-transactions__transaction-card-status { gap: 6px; }
-.my-transactions :is(.my-transactions__status-badge,.my-transactions__registrar-badge,.my-transactions__verification-badge) {
+.my-transactions .my-transactions__state-content strong,
+.my-transactions .my-transactions__state-card h3 {
+  color: var(--mt-text);
+  font-size: calc(14px * var(--mt-font));
+}
+.my-transactions .my-transactions__state-content span,
+.my-transactions .my-transactions__state-card p {
+  color: var(--mt-muted);
+  font-size: calc(12px * var(--mt-font));
+}
+.my-transactions .my-transactions__list {
+  gap: calc(12px * var(--mt-space));
+}
+.my-transactions .my-transactions__transaction-card {
+  min-width: 0;
+  padding: calc(17px * var(--mt-space));
+  border: 1px solid var(--mt-border);
+  border-left: 4px solid #0d9253;
+  border-radius: 12px;
+  background: var(--mt-surface);
+  box-shadow: 0 3px 14px rgba(18, 48, 30, 0.035);
+}
+.my-transactions .my-transactions__transaction-card:hover {
+  background: #f4faf6;
+  border-color: #9fcbaf;
+}
+.my-transactions .my-transactions__transaction-card-content h3 {
+  color: var(--mt-text);
+  font-size: calc(14px * var(--mt-font));
+  overflow-wrap: anywhere;
+}
+.my-transactions .my-transactions__transaction-card-content p {
+  color: var(--mt-muted);
+  font-size: calc(12px * var(--mt-font));
+  overflow-wrap: anywhere;
+}
+.my-transactions .my-transactions__transaction-card-status {
+  gap: 6px;
+}
+.my-transactions
+  :is(
+    .my-transactions__status-badge,
+    .my-transactions__registrar-badge,
+    .my-transactions__verification-badge
+  ) {
   font-size: calc(11px * var(--mt-font));
 }
-.my-transactions .my-transactions__guide { border-left: 4px solid #0d9253; }
-.my-transactions .my-transactions__guide strong { color: var(--mt-text); }
-.my-transactions .my-transactions__guide p { color: var(--mt-muted); font-size: calc(12px * var(--mt-font)); }
+.my-transactions .my-transactions__guide {
+  border-left: 4px solid #0d9253;
+}
+.my-transactions .my-transactions__guide strong {
+  color: var(--mt-text);
+}
+.my-transactions .my-transactions__guide p {
+  color: var(--mt-muted);
+  font-size: calc(12px * var(--mt-font));
+}
 
 /* Details modal */
-.my-transactions .my-transactions__modal-overlay { background: rgba(8,19,12,.56); backdrop-filter: blur(2px); }
-.my-transactions .my-transactions__modal { border-color: var(--mt-border); border-radius: 15px; background: var(--mt-surface); }
+.my-transactions .my-transactions__modal-overlay {
+  background: rgba(8, 19, 12, 0.56);
+  backdrop-filter: blur(2px);
+}
+.my-transactions .my-transactions__modal {
+  border-color: var(--mt-border);
+  border-radius: 15px;
+  background: var(--mt-surface);
+}
 .my-transactions .my-transactions__modal-header,
-.my-transactions .my-transactions__modal-footer { background: var(--mt-surface); border-color: var(--mt-border); }
+.my-transactions .my-transactions__modal-footer {
+  background: var(--mt-surface);
+  border-color: var(--mt-border);
+}
 .my-transactions .my-transactions__modal-header h2,
-.my-transactions .my-transactions__modal-section-title h3 { color: var(--mt-text); font-size: calc(15px * var(--mt-font)); }
-.my-transactions .my-transactions__modal-header p { color: var(--mt-muted); font-size: calc(12px * var(--mt-font)); }
-.my-transactions .my-transactions__modal-body { background: #f5f8f6; }
-.my-transactions .my-transactions__modal-section { background: var(--mt-surface); border-color: var(--mt-border); }
-.my-transactions .my-transactions__modal-section-title { color: #0d7444; }
+.my-transactions .my-transactions__modal-section-title h3 {
+  color: var(--mt-text);
+  font-size: calc(15px * var(--mt-font));
+}
+.my-transactions .my-transactions__modal-header p {
+  color: var(--mt-muted);
+  font-size: calc(12px * var(--mt-font));
+}
+.my-transactions .my-transactions__modal-body {
+  background: #f5f8f6;
+}
+.my-transactions .my-transactions__modal-section {
+  background: var(--mt-surface);
+  border-color: var(--mt-border);
+}
+.my-transactions .my-transactions__modal-section-title {
+  color: #0d7444;
+}
 .my-transactions .my-transactions__detail-item,
-.my-transactions .my-transactions__modal-purpose { background: #f7faf8; border-color: var(--mt-border); }
+.my-transactions .my-transactions__modal-purpose {
+  background: #f7faf8;
+  border-color: var(--mt-border);
+}
 .my-transactions .my-transactions__detail-label,
-.my-transactions .my-transactions__modal-purpose > span { color: var(--mt-muted); font-size: calc(11px * var(--mt-font)); }
+.my-transactions .my-transactions__modal-purpose > span {
+  color: var(--mt-muted);
+  font-size: calc(11px * var(--mt-font));
+}
 .my-transactions .my-transactions__detail-value,
-.my-transactions .my-transactions__modal-purpose p { color: var(--mt-text); font-size: calc(12px * var(--mt-font)); }
-.my-transactions .my-transactions__modal-done { background: #0d7444; color: #fff; font-size: calc(12px * var(--mt-font)); }
-.my-transactions .my-transactions__modal-done:hover { background: #07512f; }
+.my-transactions .my-transactions__modal-purpose p {
+  color: var(--mt-text);
+  font-size: calc(12px * var(--mt-font));
+}
+.my-transactions .my-transactions__modal-done {
+  background: #0d7444;
+  color: #fff;
+  font-size: calc(12px * var(--mt-font));
+}
+.my-transactions .my-transactions__modal-done:hover {
+  background: #07512f;
+}
 
 /* Dark Mode */
 .dashboard-wrapper[data-ptc-sidebar-theme="dark"]:has(.my-transactions) {
   --ptc-canvas-color: #111719;
   --ptc-canvas-pattern: none;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .dashboard-content:has(> .my-transactions) {
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .dashboard-content:has(> .my-transactions) {
   background: #111719 !important;
 }
 .dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions {
@@ -1158,79 +1311,373 @@
   background: #111719;
   color-scheme: dark;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__hero {
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__hero {
   border-color: #245642;
-  background: linear-gradient(105deg,#093522,#0b5133);
+  background: linear-gradient(105deg, #093522, #0b5133);
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__summary-card,.my-transactions__history-card,.my-transactions__state-card,.my-transactions__guide,.my-transactions__modal,.my-transactions__modal-header,.my-transactions__modal-footer,.my-transactions__modal-section) {
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__summary-card,
+    .my-transactions__history-card,
+    .my-transactions__state-card,
+    .my-transactions__guide,
+    .my-transactions__modal,
+    .my-transactions__modal-header,
+    .my-transactions__modal-footer,
+    .my-transactions__modal-section
+  ) {
   background: #192226;
   border-color: #35464b;
   box-shadow: none;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card { background: #20292e; border-left-color: #65d49b; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card:nth-child(2) { border-left-color: #efc478; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card:nth-child(3) { border-left-color: #8fcaff; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card:nth-child(4) { border-left-color: #d0b2ff; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card:nth-child(1) .my-transactions__summary-icon { color: #65d49b; background: #254537; border-color: #405c4d; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card:nth-child(2) .my-transactions__summary-icon { color: #efc478; background: #453929; border-color: #665337; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card:nth-child(3) .my-transactions__summary-icon { color: #8fcaff; background: #263f53; border-color: #3e5a70; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__summary-card:nth-child(4) .my-transactions__summary-icon { color: #d0b2ff; background: #3b304e; border-color: #5d4c70; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__summary-title,.my-transactions__summary-subtitle,.my-transactions__history-heading p,.my-transactions__transaction-card-content p,.my-transactions__guide p,.my-transactions__state-content span,.my-transactions__state-card p,.my-transactions__modal-header p,.my-transactions__detail-label,.my-transactions__modal-purpose > span) { color: #aab8bd; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__summary-value,.my-transactions__history-heading h2,.my-transactions__transaction-card-content h3,.my-transactions__guide strong,.my-transactions__state-content strong,.my-transactions__state-card h3,.my-transactions__modal-header h2,.my-transactions__modal-section-title h3,.my-transactions__detail-value,.my-transactions__modal-purpose p) { color: #f1f5f6; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__section-kicker,.my-transactions__modal-section-title) { color: #91ddb2; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__transaction-card { background: #20292e; border-color: #35464b; border-left-color: #65d49b; box-shadow: none; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__transaction-card:hover { background: #29353a; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__search input,.my-transactions__status-select,.my-transactions__refresh-button,.my-transactions__modal-close) { background: #20292e; border-color: #475a60; color: #f1f5f6; color-scheme: dark; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__search input::placeholder { color: #aab8bd; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__search svg { color: #aab8bd; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__refresh-button:hover:not(:disabled),
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-close:hover { background: #304147; border-color: #668778; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-body { background: #111719; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__detail-item,.my-transactions__modal-purpose) { background: #20292e; border-color: #35464b; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-header,
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-footer { border-color: #35464b; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__transaction-card-icon.is-document,
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-icon.is-document { background: #254537; color: #9ee9bf; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__transaction-card-icon.is-finance,
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-icon.is-finance { background: #263f53; color: #a8d5ff; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__remarks-note { background: #223645; border-color: #3d5d72; color: #d2e7f8; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__cancellation-note,
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__alert--error { background: #3b292b; border-color: #75474b; color: #ffcfcb; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__guide-icon,
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__empty-icon { color: #91ddb2; background: #254537; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-done { color: #fff; background: #0d7444; }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__modal-done:hover { background: #0b633a; }
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card {
+  background: #20292e;
+  border-left-color: #65d49b;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card:nth-child(2) {
+  border-left-color: #efc478;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card:nth-child(3) {
+  border-left-color: #8fcaff;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card:nth-child(4) {
+  border-left-color: #d0b2ff;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card:nth-child(1)
+  .my-transactions__summary-icon {
+  color: #65d49b;
+  background: #254537;
+  border-color: #405c4d;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card:nth-child(2)
+  .my-transactions__summary-icon {
+  color: #efc478;
+  background: #453929;
+  border-color: #665337;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card:nth-child(3)
+  .my-transactions__summary-icon {
+  color: #8fcaff;
+  background: #263f53;
+  border-color: #3e5a70;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__summary-card:nth-child(4)
+  .my-transactions__summary-icon {
+  color: #d0b2ff;
+  background: #3b304e;
+  border-color: #5d4c70;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__summary-title,
+    .my-transactions__summary-subtitle,
+    .my-transactions__history-heading p,
+    .my-transactions__transaction-card-content p,
+    .my-transactions__guide p,
+    .my-transactions__state-content span,
+    .my-transactions__state-card p,
+    .my-transactions__modal-header p,
+    .my-transactions__detail-label,
+    .my-transactions__modal-purpose > span
+  ) {
+  color: #aab8bd;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__summary-value,
+    .my-transactions__history-heading h2,
+    .my-transactions__transaction-card-content h3,
+    .my-transactions__guide strong,
+    .my-transactions__state-content strong,
+    .my-transactions__state-card h3,
+    .my-transactions__modal-header h2,
+    .my-transactions__modal-section-title h3,
+    .my-transactions__detail-value,
+    .my-transactions__modal-purpose p
+  ) {
+  color: #f1f5f6;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(.my-transactions__section-kicker, .my-transactions__modal-section-title) {
+  color: #91ddb2;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__transaction-card {
+  background: #20292e;
+  border-color: #35464b;
+  border-left-color: #65d49b;
+  box-shadow: none;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__transaction-card:hover {
+  background: #29353a;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__search input,
+    .my-transactions__status-select,
+    .my-transactions__refresh-button,
+    .my-transactions__modal-close
+  ) {
+  background: #20292e;
+  border-color: #475a60;
+  color: #f1f5f6;
+  color-scheme: dark;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__search
+  input::placeholder {
+  color: #aab8bd;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__search
+  svg {
+  color: #aab8bd;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__refresh-button:hover:not(:disabled),
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-close:hover {
+  background: #304147;
+  border-color: #668778;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-body {
+  background: #111719;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(.my-transactions__detail-item, .my-transactions__modal-purpose) {
+  background: #20292e;
+  border-color: #35464b;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-header,
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-footer {
+  border-color: #35464b;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__transaction-card-icon.is-document,
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-icon.is-document {
+  background: #254537;
+  color: #9ee9bf;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__transaction-card-icon.is-finance,
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-icon.is-finance {
+  background: #263f53;
+  color: #a8d5ff;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__remarks-note {
+  background: #223645;
+  border-color: #3d5d72;
+  color: #d2e7f8;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__cancellation-note,
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__alert--error {
+  background: #3b292b;
+  border-color: #75474b;
+  color: #ffcfcb;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__guide-icon,
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__empty-icon {
+  color: #91ddb2;
+  background: #254537;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-done {
+  color: #fff;
+  background: #0d7444;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__modal-done:hover {
+  background: #0b633a;
+}
 
 /* Transaction status colors */
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__status-badge.is-paid,.my-transactions__registrar-badge.is-done,.my-transactions__verification-badge.is-verified) {
-  color: #a2ecc3; background: #244534; border-color: #44765a;
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__status-badge.is-paid,
+    .my-transactions__registrar-badge.is-done,
+    .my-transactions__verification-badge.is-verified
+  ) {
+  color: #a2ecc3;
+  background: #244534;
+  border-color: #44765a;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__status-badge.is-pending,.my-transactions__registrar-badge.is-pending,.my-transactions__verification-badge.is-pending) {
-  color: #f2d19b; background: #433826; border-color: #79623c;
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__status-badge.is-pending,
+    .my-transactions__registrar-badge.is-pending,
+    .my-transactions__verification-badge.is-pending
+  ) {
+  color: #f2d19b;
+  background: #433826;
+  border-color: #79623c;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__status-badge.is-cancelled,.my-transactions__registrar-badge.is-cancelled) {
-  color: #ffc5be; background: #482e2c; border-color: #87544e;
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__status-badge.is-cancelled,
+    .my-transactions__registrar-badge.is-cancelled
+  ) {
+  color: #ffc5be;
+  background: #482e2c;
+  border-color: #87544e;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__status-badge.is-refunded {
-  color: #dcc8ff; background: #3b304e; border-color: #625276;
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__status-badge.is-refunded {
+  color: #dcc8ff;
+  background: #3b304e;
+  border-color: #625276;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions .my-transactions__registrar-badge.is-processing {
-  color: #afd8ff; background: #263f53; border-color: #49687f;
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__registrar-badge.is-processing {
+  color: #afd8ff;
+  background: #263f53;
+  border-color: #49687f;
 }
-.dashboard-wrapper[data-ptc-sidebar-theme="dark"] .my-transactions :is(.my-transactions__status-badge.is-default,.my-transactions__registrar-badge.is-default) {
-  color: #cedadd; background: #303a3e; border-color: #506066;
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  :is(
+    .my-transactions__status-badge.is-default,
+    .my-transactions__registrar-badge.is-default
+  ) {
+  color: #cedadd;
+  background: #303a3e;
+  border-color: #506066;
 }
 
 /* Responsive adjustments */
 @media (max-width: 850px) {
-  .my-transactions .my-transactions__hero { padding: calc(24px * var(--mt-space)); }
+  .my-transactions .my-transactions__hero {
+    padding: calc(24px * var(--mt-space));
+  }
 }
 @media (max-width: 640px) {
-  .dashboard-content > .my-transactions { padding: 0; }
-  .my-transactions .my-transactions__hero { padding: calc(20px * var(--mt-space)); }
-  .my-transactions .my-transactions__hero h1 { font-size: clamp(calc(25px * var(--mt-font)), 5vw, calc(33px * var(--mt-font))); }
-  .my-transactions .my-transactions__hero-icon { display: none; }
+  .dashboard-content > .my-transactions {
+    padding: 0;
+  }
+  .my-transactions .my-transactions__hero {
+    padding: calc(20px * var(--mt-space));
+  }
+  .my-transactions .my-transactions__hero h1 {
+    font-size: clamp(
+      calc(25px * var(--mt-font)),
+      5vw,
+      calc(33px * var(--mt-font))
+    );
+  }
+  .my-transactions .my-transactions__hero-icon {
+    display: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .my-transactions *, .my-transactions *::before, .my-transactions *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .my-transactions *,
+  .my-transactions *::before,
+  .my-transactions *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* Service assessment status colors */
+.my-transactions .my-transactions__status-badge.is-assessment-pending {
+  color: #92400e;
+  background: #fef3c7;
+  border-color: #f5d589;
+}
+.my-transactions .my-transactions__status-badge.is-review {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__status-badge.is-assessment-pending {
+  color: #f5d5a1;
+  background: #443824;
+  border-color: #79623c;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .my-transactions
+  .my-transactions__status-badge.is-review {
+  color: #ffc5be;
+  background: #482e2c;
+  border-color: #87544e;
+}
+.my-transactions .my-transactions__transaction-card-content,
+.my-transactions .my-transactions__detail-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Phase 6.3 — authorized service assessment link */
+.my-transactions .my-transactions__modal-footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.my-transactions .my-transactions__view-slip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.my-transactions .my-transactions__view-slip:focus-visible {
+  outline: 2px solid #48bd85;
+  outline-offset: 3px;
 }

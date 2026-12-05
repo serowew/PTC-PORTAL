@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -30,6 +30,10 @@ interface FinanceTransactionType {
     | "DOCUMENT_REQUEST"
     | "INCOMPLETE_GRADE"
     | string;
+  assessment_category: string | null;
+  allow_student_request: boolean;
+  auto_assess_enabled: boolean;
+  assessment_method?: string | null;
   allow_manual_creation: boolean;
   allow_amount_override: boolean;
   default_amount: number | null;
@@ -52,15 +56,45 @@ interface CreateTransactionTypeResponse {
   transaction_type?: FinanceTransactionType;
 }
 
-interface AmountUpdateResponse {
-  success?: boolean;
-  code?: string;
-  message?: string;
-  transaction_type?: {
-    transaction_type_id: number;
-    transaction_code: string;
-    transaction_name: string;
-    default_amount: number;
+interface ConfigurationDraft {
+  amount: string;
+  automatic: boolean;
+  override: boolean;
+  studentRequest: boolean;
+  manualCreation: boolean;
+  active: boolean;
+}
+
+function validateAmount(value: string, required: boolean) {
+  const cleaned = value.trim();
+  if (!cleaned) {
+    if (required) throw new Error("A positive default amount is required.");
+    return null;
+  }
+  if (!/^\d{1,10}(\.\d{1,2})?$/.test(cleaned) || Number(cleaned) <= 0) {
+    throw new Error(
+      "Enter a positive amount with up to 10 whole digits and 2 decimal places.",
+    );
+  }
+  return Number(cleaned).toFixed(2);
+}
+
+function supportsAssessment(item: FinanceTransactionType) {
+  return (
+    !item.requires_grade_reference &&
+    (item.workflow_type === "FINANCE_ONLY" ||
+      item.workflow_type === "DOCUMENT_REQUEST")
+  );
+}
+
+function makeDraft(item: FinanceTransactionType): ConfigurationDraft {
+  return {
+    amount: item.default_amount == null ? "" : String(item.default_amount),
+    automatic: item.auto_assess_enabled === true,
+    override: item.allow_amount_override === true,
+    studentRequest: item.allow_student_request === true,
+    manualCreation: item.allow_manual_creation === true,
+    active: item.is_active === true,
   };
 }
 
@@ -107,8 +141,12 @@ export default function FinanceTransactionTypes() {
   const [defaultAmount, setDefaultAmount] = useState("");
   const [allowAmountOverride, setAllowAmountOverride] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [allowStudentRequest, setAllowStudentRequest] = useState(false);
+  const [autoAssess, setAutoAssess] = useState(false);
+  const mutationLock = useRef(false);
   const [editingCode, setEditingCode] = useState<string | null>(null);
-  const [editedAmount, setEditedAmount] = useState("");
+  const [draft, setDraft] = useState<ConfigurationDraft | null>(null);
+  const [editError, setEditError] = useState("");
   const [savingAmount, setSavingAmount] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -193,9 +231,7 @@ export default function FinanceTransactionTypes() {
   }, [transactionTypes]);
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (creating) {
-      return;
-    }
+    if (mutationLock.current || creating || savingAmount || editingCode) return;
     setErrorMessage("");
     setSuccessMessage("");
     const cleanedCode = transactionCode.trim();
@@ -209,15 +245,22 @@ export default function FinanceTransactionTypes() {
       setErrorMessage("Transaction name is required.");
       return;
     }
-    const parsedAmount =
-      defaultAmount.trim() === "" ? null : Number(defaultAmount);
-    if (
-      parsedAmount !== null &&
-      (!Number.isFinite(parsedAmount) || parsedAmount <= 0)
-    ) {
-      setErrorMessage("Default amount must be greater than zero.");
+    let parsedAmount: string | null;
+    try {
+      if (autoAssess && allowAmountOverride) {
+        throw new Error("Automatic assessment requires a fixed amount.");
+      }
+      parsedAmount = validateAmount(
+        defaultAmount,
+        autoAssess || !allowAmountOverride,
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Invalid amount.",
+      );
       return;
     }
+    mutationLock.current = true;
     try {
       setCreating(true);
       const response = await authService.authFetch(TRANSACTION_TYPES_API, {
@@ -232,6 +275,9 @@ export default function FinanceTransactionTypes() {
           description: cleanedDescription || null,
           default_amount: parsedAmount,
           allow_amount_override: allowAmountOverride,
+          assessment_category: "OTHERS",
+          allow_student_request: allowStudentRequest,
+          auto_assess_enabled: autoAssess,
         }),
       });
       if (response.status === 401) {
@@ -255,6 +301,8 @@ export default function FinanceTransactionTypes() {
       setDescription("");
       setDefaultAmount("");
       setAllowAmountOverride(true);
+      setAllowStudentRequest(false);
+      setAutoAssess(false);
       await loadTransactionTypes(false);
     } catch (error) {
       console.error("CREATE TRANSACTION TYPE ERROR:", error);
@@ -264,68 +312,132 @@ export default function FinanceTransactionTypes() {
           : "Unable to create Finance transaction type.",
       );
     } finally {
+      mutationLock.current = false;
       setCreating(false);
     }
   };
   const beginAmountEdit = (item: FinanceTransactionType) => {
+    if (mutationLock.current || creating || savingAmount) return;
     setEditingCode(item.transaction_code);
-    setEditedAmount(
-      item.default_amount === null ? "" : String(item.default_amount),
-    );
+    setDraft(makeDraft(item));
+    setEditError("");
     setErrorMessage("");
     setSuccessMessage("");
   };
+  const updateDraft = (patch: Partial<ConfigurationDraft>) => {
+    setDraft((current) => (current ? { ...current, ...patch } : null));
+    setEditError("");
+  };
+  const cancelEdit = () => {
+    if (mutationLock.current) return;
+    setEditingCode(null);
+    setDraft(null);
+    setEditError("");
+  };
   const saveAmount = async (item: FinanceTransactionType) => {
-    if (savingAmount) {
+    if (
+      mutationLock.current ||
+      savingAmount ||
+      creating ||
+      !draft ||
+      editingCode !== item.transaction_code
+    )
+      return;
+    const assessmentSupported = supportsAssessment(item);
+    let amount: string | null;
+    try {
+      if (assessmentSupported && draft.automatic && draft.override) {
+        throw new Error("Automatic assessment requires a fixed amount.");
+      }
+      amount = validateAmount(
+        draft.amount,
+        !assessmentSupported || draft.automatic || !draft.override,
+      );
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Invalid amount.");
       return;
     }
-    const parsedAmount = Number(editedAmount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setErrorMessage("Default amount must be greater than zero.");
+    const original = makeDraft(item);
+    const payload: Record<string, string | boolean | null> = {};
+    const oldAmount =
+      item.default_amount == null
+        ? null
+        : Number(item.default_amount).toFixed(2);
+    if (amount !== oldAmount || !assessmentSupported)
+      payload.default_amount = amount;
+    if (assessmentSupported) {
+      if (draft.automatic !== original.automatic)
+        payload.auto_assess_enabled = draft.automatic;
+      if (draft.override !== original.override)
+        payload.allow_amount_override = draft.override;
+      if (draft.studentRequest !== original.studentRequest)
+        payload.allow_student_request = draft.studentRequest;
+      if (draft.active !== original.active) payload.is_active = draft.active;
+      if (
+        item.workflow_type === "FINANCE_ONLY" &&
+        draft.manualCreation !== original.manualCreation
+      ) {
+        payload.allow_manual_creation = draft.manualCreation;
+      }
+    }
+    if (!Object.keys(payload).length) {
+      setEditError("No configuration changes to save.");
       return;
     }
+    if (
+      !window.confirm(
+        assessmentSupported && original.active && !draft.active
+          ? "Deactivate this transaction type for new requests? Existing assessments and payments are retained."
+          : "Save this transaction configuration? Completed assessments and historical payments will not be changed.",
+      )
+    )
+      return;
+    mutationLock.current = true;
     try {
       setSavingAmount(true);
+      setEditError("");
       setErrorMessage("");
       setSuccessMessage("");
       const response = await authService.authFetch(
-        `${TRANSACTION_TYPES_API}/${encodeURIComponent(
-          item.transaction_code,
-        )}/amount`,
+        `${TRANSACTION_TYPES_API}/${encodeURIComponent(item.transaction_code)}/${assessmentSupported ? "configuration" : "amount"}`,
         {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify({
-            default_amount: parsedAmount,
-          }),
+          body: JSON.stringify(payload),
         },
       );
       if (response.status === 401) {
         authService.logout();
-        navigate("/login", {
-          replace: true,
-        });
+        navigate("/login", { replace: true });
         return;
       }
-      const data = (await response.json()) as AmountUpdateResponse;
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to update default amount.");
+      if (response.status === 403) {
+        navigate("/login", { replace: true });
+        return;
       }
-      setSuccessMessage(data.message || "Default amount updated successfully.");
+      const data = (await response.json()) as CreateTransactionTypeResponse;
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to save transaction configuration.",
+        );
+      }
+      setSuccessMessage(
+        data.message || "Transaction configuration updated successfully.",
+      );
       setEditingCode(null);
-      setEditedAmount("");
+      setDraft(null);
       await loadTransactionTypes(false);
     } catch (error) {
-      console.error("UPDATE DEFAULT AMOUNT ERROR:", error);
-      setErrorMessage(
+      setEditError(
         error instanceof Error
           ? error.message
-          : "Unable to update default amount.",
+          : "Unable to save configuration.",
       );
     } finally {
+      mutationLock.current = false;
       setSavingAmount(false);
     }
   };
@@ -404,8 +516,8 @@ export default function FinanceTransactionTypes() {
               </span>
               <h2>Create Transaction Type</h2>
               <p>
-                New transaction types created here are Finance-only and can be
-                manually assigned to students.
+                New transaction types are Finance-only, use the Others
+                assessment category, and can be manually assigned to students.
               </p>
             </div>
           </div>
@@ -431,13 +543,16 @@ export default function FinanceTransactionTypes() {
             </FieldLabel>
             <FieldLabel label="Default Amount">
               <input
-                type="number"
-                min="0.01"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                maxLength={13}
                 value={defaultAmount}
                 onChange={(event) => setDefaultAmount(event.target.value)}
-                placeholder="Optional"
-                disabled={creating}
+                placeholder={
+                  autoAssess || !allowAmountOverride ? "Required" : "Optional"
+                }
+                required={autoAssess || !allowAmountOverride}
+                disabled={creating || savingAmount || editingCode !== null}
               />
             </FieldLabel>
             <label className="finance-transaction-types__checkbox-field">
@@ -447,7 +562,9 @@ export default function FinanceTransactionTypes() {
                 onChange={(event) =>
                   setAllowAmountOverride(event.target.checked)
                 }
-                disabled={creating}
+                disabled={
+                  creating || savingAmount || editingCode !== null || autoAssess
+                }
               />
               <span>
                 <strong>Allow amount override</strong>
@@ -457,6 +574,23 @@ export default function FinanceTransactionTypes() {
                 </small>
               </span>
             </label>
+            <ConfigCheckbox
+              label="Automatic assessment"
+              hint="Use a fixed default amount without manual assessment."
+              checked={autoAssess}
+              disabled={creating || savingAmount || editingCode !== null}
+              onChange={(checked) => {
+                setAutoAssess(checked);
+                if (checked) setAllowAmountOverride(false);
+              }}
+            />
+            <ConfigCheckbox
+              label="Allow student requests"
+              hint="Show this type in the authorized Student request catalog."
+              checked={allowStudentRequest}
+              disabled={creating || savingAmount || editingCode !== null}
+              onChange={setAllowStudentRequest}
+            />
             <label className="finance-transaction-types__field finance-transaction-types__field--full">
               <span>Description</span>
               <textarea
@@ -473,7 +607,9 @@ export default function FinanceTransactionTypes() {
               <button
                 type="submit"
                 className="finance-transaction-types__button finance-transaction-types__button--primary"
-                disabled={creating}
+                disabled={
+                  creating || savingAmount || editingCode !== null || loading
+                }
               >
                 {creating ? (
                   <>
@@ -524,14 +660,26 @@ export default function FinanceTransactionTypes() {
               </div>
               <strong>No transaction types configured</strong>
               <span>
-                Create a Finance transaction type above to get started.
+                {errorMessage
+                  ? "Unable to retrieve transaction types."
+                  : "Create a Finance transaction type above to get started."}
               </span>
+              {errorMessage && (
+                <button
+                  type="button"
+                  className="finance-transaction-types__button finance-transaction-types__button--secondary"
+                  onClick={() => void loadTransactionTypes()}
+                >
+                  Try Again
+                </button>
+              )}
             </div>
           ) : (
             <div className="finance-transaction-types__list">
               {transactionTypes.map((item) => {
                 const isEditing = editingCode === item.transaction_code;
                 const isFinanceOnly = item.workflow_type === "FINANCE_ONLY";
+                const assessmentSupported = supportsAssessment(item);
                 return (
                   <article
                     key={item.transaction_type_id}
@@ -581,6 +729,26 @@ export default function FinanceTransactionTypes() {
                           {item.requires_grade_reference && (
                             <Badge>Grade Reference Required</Badge>
                           )}
+                          {assessmentSupported && (
+                            <>
+                              <Badge>
+                                {item.auto_assess_enabled
+                                  ? "Automatic Assessment"
+                                  : "Manual Assessment"}
+                              </Badge>
+                              <Badge>
+                                {item.allow_student_request
+                                  ? "Student Requests Enabled"
+                                  : "Student Requests Disabled"}
+                              </Badge>
+                              <Badge>
+                                Category:{" "}
+                                {item.assessment_category
+                                  ? getWorkflowLabel(item.assessment_category)
+                                  : "Not configured"}
+                              </Badge>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -588,65 +756,153 @@ export default function FinanceTransactionTypes() {
                       <span className="finance-transaction-types__amount-label">
                         Default Amount
                       </span>
-                      {isEditing ? (
-                        <div className="finance-transaction-types__amount-editor">
-                          <input
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            value={editedAmount}
-                            onChange={(event) =>
-                              setEditedAmount(event.target.value)
+                      <strong className="finance-transaction-types__amount-value">
+                        {formatMoney(item.default_amount)}
+                      </strong>
+                      {(assessmentSupported || item.is_active) &&
+                        !isEditing && (
+                          <button
+                            type="button"
+                            className="finance-transaction-types__edit-amount"
+                            disabled={
+                              creating || savingAmount || editingCode !== null
                             }
-                            autoFocus
-                          />
-                          <button
-                            type="button"
-                            className="finance-transaction-types__save-button"
-                            onClick={() => void saveAmount(item)}
-                            disabled={savingAmount}
-                            title="Save amount"
-                            aria-label={`Save amount for ${item.transaction_name}`}
+                            onClick={() => beginAmountEdit(item)}
                           >
-                            {savingAmount ? (
-                              <Loader2
-                                size={16}
-                                className="finance-transaction-types__spinner"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Save size={16} aria-hidden="true" />
-                            )}
+                            {assessmentSupported
+                              ? "Edit Configuration"
+                              : "Edit Amount"}
                           </button>
+                        )}
+                    </div>
+                    {isEditing && draft && (
+                      <section
+                        className="finance-transaction-types__configuration"
+                        aria-label={`Configuration for ${item.transaction_name}`}
+                      >
+                        <h3>
+                          {assessmentSupported
+                            ? "Assessment Configuration"
+                            : "Default Amount"}
+                        </h3>
+                        <div className="finance-transaction-types__configuration-grid">
+                          <FieldLabel
+                            label={
+                              assessmentSupported &&
+                              !draft.automatic &&
+                              draft.override
+                                ? "Default / Reference Amount (Optional)"
+                                : "Default Amount (Required)"
+                            }
+                          >
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              maxLength={13}
+                              value={draft.amount}
+                              onChange={(event) =>
+                                updateDraft({ amount: event.target.value })
+                              }
+                              disabled={savingAmount}
+                              autoFocus
+                            />
+                          </FieldLabel>
+                          {assessmentSupported && (
+                            <>
+                              <ConfigCheckbox
+                                label="Automatic assessment"
+                                hint="Requires a fixed, positive default amount."
+                                checked={draft.automatic}
+                                disabled={savingAmount}
+                                onChange={(checked) =>
+                                  updateDraft({
+                                    automatic: checked,
+                                    ...(checked ? { override: false } : {}),
+                                  })
+                                }
+                              />
+                              <ConfigCheckbox
+                                label="Allow amount override"
+                                hint="Finance may determine the authorized amount for manual assessments."
+                                checked={draft.override}
+                                disabled={savingAmount || draft.automatic}
+                                onChange={(checked) =>
+                                  updateDraft({ override: checked })
+                                }
+                              />
+                              <ConfigCheckbox
+                                label="Allow student requests"
+                                hint="Allow students to request this transaction when active."
+                                checked={draft.studentRequest}
+                                disabled={savingAmount}
+                                onChange={(checked) =>
+                                  updateDraft({ studentRequest: checked })
+                                }
+                              />
+                              {isFinanceOnly && (
+                                <ConfigCheckbox
+                                  label="Allow Finance manual creation"
+                                  hint="Allow Finance to assign this transaction directly to students."
+                                  checked={draft.manualCreation}
+                                  disabled={savingAmount}
+                                  onChange={(checked) =>
+                                    updateDraft({ manualCreation: checked })
+                                  }
+                                />
+                              )}
+                              <ConfigCheckbox
+                                label="Active transaction type"
+                                hint="Deactivation prevents new requests, not existing payments."
+                                checked={draft.active}
+                                disabled={savingAmount}
+                                onChange={(checked) =>
+                                  updateDraft({ active: checked })
+                                }
+                              />
+                            </>
+                          )}
+                        </div>
+                        <p className="finance-transaction-types__configuration-note">
+                          {assessmentSupported
+                            ? "Changes apply to new requests and current authorized pricing for assessments still pending. Completed assessments retain their saved amounts."
+                            : "This separate workflow retains its existing default-amount controls."}
+                        </p>
+                        {editError && (
+                          <div
+                            className="finance-transaction-types__message finance-transaction-types__message--error"
+                            role="alert"
+                          >
+                            <AlertCircle size={17} /> <span>{editError}</span>
+                          </div>
+                        )}
+                        <div className="finance-transaction-types__configuration-actions">
                           <button
                             type="button"
-                            className="finance-transaction-types__cancel-edit"
-                            onClick={() => {
-                              setEditingCode(null);
-                              setEditedAmount("");
-                            }}
+                            className="finance-transaction-types__button finance-transaction-types__button--secondary"
                             disabled={savingAmount}
+                            onClick={cancelEdit}
                           >
                             Cancel
                           </button>
+                          <button
+                            type="button"
+                            className="finance-transaction-types__button finance-transaction-types__button--primary"
+                            disabled={savingAmount}
+                            onClick={() => void saveAmount(item)}
+                          >
+                            {savingAmount ? (
+                              <Loader2
+                                size={17}
+                                className="finance-transaction-types__spinner"
+                              />
+                            ) : (
+                              <Save size={17} />
+                            )}
+                            {savingAmount ? "Saving..." : "Save Changes"}
+                          </button>
                         </div>
-                      ) : (
-                        <div>
-                          <strong className="finance-transaction-types__amount-value">
-                            {formatMoney(item.default_amount)}
-                          </strong>
-                          {item.is_active && (
-                            <button
-                              type="button"
-                              className="finance-transaction-types__edit-amount"
-                              onClick={() => beginAmountEdit(item)}
-                            >
-                              Edit Amount
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                      </section>
+                    )}
                   </article>
                 );
               })}
@@ -695,4 +951,33 @@ function FieldLabel({
 
 function Badge({ children }: { children: ReactNode }) {
   return <span className="finance-transaction-types__badge">{children}</span>;
+}
+
+function ConfigCheckbox({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="finance-transaction-types__checkbox-field">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>
+        <strong>{label}</strong>
+        <small>{hint}</small>
+      </span>
+    </label>
+  );
 }

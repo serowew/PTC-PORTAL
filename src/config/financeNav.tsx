@@ -43,6 +43,19 @@ export const financeNavGroups = [
         path: "/finance/transaction-types",
         icon: <ReceiptText size={17} strokeWidth={2} />,
       },
+
+      {
+        id: "finance-pending-assessments",
+        label: "Pending Assessments",
+        path: "/finance/assessments/pending",
+        icon: <ClipboardList size={17} strokeWidth={2} />,
+      },
+      {
+        id: "finance-assessment-history",
+        label: "Assessment History",
+        path: "/finance/assessments/history",
+        icon: <ClipboardList size={17} strokeWidth={2} />,
+      },
     ],
   },
 

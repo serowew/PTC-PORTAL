@@ -2,6 +2,16 @@ import express from "express";
 import db from "../../db.js";
 
 import { reserveFinanceReceipt } from "../../services/financeReceiptRegistry.service.js";
+import {
+  ticketAssessmentError,
+  validateAssessmentId,
+  validateLastAttendance,
+  validateAssessmentAmount,
+  getAssessmentTransactionType,
+  resolvePaymentDescription,
+  resolveFinanceOfficer,
+  buildStudentAssessmentSnapshot,
+} from "../../services/ticketAssessment.service.js";
 const router = express.Router();
 
 const ALLOWED_PAYMENT_METHODS = new Set(["Cash", "GCash", "Bank", "Online"]);
@@ -375,9 +385,12 @@ router.get("/transaction-types", async (req, res) => {
   description,
   requires_grade_reference,
 
-  workflow_type,
-  allow_manual_creation,
-  allow_amount_override,
+ workflow_type,
+assessment_category,
+allow_manual_creation,
+allow_student_request,
+allow_amount_override,
+auto_assess_enabled,
 
   default_amount,
   is_active,
@@ -402,6 +415,15 @@ ORDER BY transaction_type_id ASC
       requires_grade_reference: Boolean(row.requires_grade_reference),
 
       workflow_type: row.workflow_type,
+
+      assessment_category: row.assessment_category || null,
+
+      allow_student_request: Number(row.allow_student_request) === 1,
+
+      auto_assess_enabled: Number(row.auto_assess_enabled) === 1,
+
+      assessment_method:
+        Number(row.auto_assess_enabled) === 1 ? "AUTOMATIC" : "MANUAL",
 
       allow_manual_creation: Boolean(row.allow_manual_creation),
 
@@ -489,32 +511,114 @@ router.post("/transaction-types", async (req, res) => {
     });
   }
 
-  const defaultAmount =
-    req.body?.default_amount === undefined ||
-    req.body?.default_amount === null ||
-    req.body?.default_amount === ""
-      ? null
-      : toMoney(req.body.default_amount);
-
-  if (
-    req.body?.default_amount !== undefined &&
-    req.body?.default_amount !== null &&
-    req.body?.default_amount !== "" &&
-    (defaultAmount === null || defaultAmount <= 0)
-  ) {
-    return res.status(400).json({
-      success: false,
-      code: "INVALID_DEFAULT_AMOUNT",
-      message: "Default amount must be greater than zero.",
-    });
-  }
-
-  const allowAmountOverride =
-    req.body?.allow_amount_override === undefined
-      ? true
-      : Boolean(req.body.allow_amount_override);
-
   try {
+    // Validate transaction configuration switches
+    const readConfigFlag = (value, fallback, fieldName) => {
+      if (value === undefined) {
+        return fallback;
+      }
+
+      if (value === true || value === 1 || value === "1") {
+        return true;
+      }
+
+      if (value === false || value === 0 || value === "0") {
+        return false;
+      }
+
+      throw ticketAssessmentError(
+        400,
+        "INVALID_TRANSACTION_CONFIGURATION",
+        `${fieldName} must be enabled or disabled.`,
+      );
+    };
+
+    const allowAmountOverride = readConfigFlag(
+      req.body?.allow_amount_override,
+      true,
+      "Allow amount override",
+    );
+
+    const allowStudentRequest = readConfigFlag(
+      req.body?.allow_student_request,
+      false,
+      "Allow student request",
+    );
+
+    const autoAssessEnabled = readConfigFlag(
+      req.body?.auto_assess_enabled,
+      false,
+      "Automatic assessment",
+    );
+
+    // New Finance-only transactions use OTHERS.
+    // Official document categories use their separate workflow.
+    const assessmentCategory = req.body?.assessment_category ?? "OTHERS";
+
+    if (assessmentCategory !== "OTHERS") {
+      throw ticketAssessmentError(
+        400,
+        "INVALID_FINANCE_ASSESSMENT_CATEGORY",
+        "New Finance-only transactions must use the OTHERS assessment category.",
+      );
+    }
+
+    // Validate configured amount
+    const rawDefaultAmount = req.body?.default_amount;
+
+    const hasDefaultAmount =
+      rawDefaultAmount !== undefined &&
+      rawDefaultAmount !== null &&
+      rawDefaultAmount !== "";
+
+    let defaultAmount = null;
+
+    if (hasDefaultAmount) {
+      if (!["number", "string"].includes(typeof rawDefaultAmount)) {
+        throw ticketAssessmentError(
+          400,
+          "INVALID_DEFAULT_AMOUNT",
+          "A valid default amount is required.",
+        );
+      }
+
+      try {
+        defaultAmount = validateAssessmentAmount(rawDefaultAmount);
+      } catch {
+        throw ticketAssessmentError(
+          400,
+          "INVALID_DEFAULT_AMOUNT",
+          "Default amount must be positive and contain no more than two decimal places.",
+        );
+      }
+    }
+
+    // Fixed-price transactions require a valid price
+    if (!allowAmountOverride && defaultAmount === null) {
+      throw ticketAssessmentError(
+        400,
+        "FIXED_AMOUNT_REQUIRED",
+        "A fixed-price transaction requires a default amount.",
+      );
+    }
+
+    // Automatic assessment cannot allow price overrides
+    if (autoAssessEnabled && allowAmountOverride) {
+      throw ticketAssessmentError(
+        400,
+        "INVALID_AUTOMATIC_ASSESSMENT_CONFIGURATION",
+        "Automatic assessment requires a fixed amount without overrides.",
+      );
+    }
+
+    if (autoAssessEnabled && defaultAmount === null) {
+      throw ticketAssessmentError(
+        400,
+        "AUTOMATIC_ASSESSMENT_AMOUNT_REQUIRED",
+        "Automatic assessment requires a configured default amount.",
+      );
+    }
+
     const [existingRows] = await db.execute(
       `
         SELECT
@@ -539,46 +643,62 @@ router.post("/transaction-types", async (req, res) => {
 
     const [result] = await db.execute(
       `
-        INSERT INTO finance_transaction_types
-        (
-          transaction_code,
-          transaction_name,
-          description,
+    INSERT INTO finance_transaction_types (
+      transaction_code,
+      transaction_name,
+      description,
 
-          requires_grade_reference,
+      requires_grade_reference,
 
-          workflow_type,
-          allow_manual_creation,
-          allow_amount_override,
+      workflow_type,
+      assessment_category,
 
-          default_amount,
-          is_active
-        )
+      allow_manual_creation,
+      allow_student_request,
+      allow_amount_override,
 
-        VALUES (
-          ?,
-          ?,
-          ?,
+      default_amount,
+      auto_assess_enabled,
 
-          0,
+      is_active
+    )
 
-          'FINANCE_ONLY',
-          1,
-          ?,
+    VALUES (
+      ?,
+      ?,
+      ?,
 
-          ?,
-          1
-        )
-      `,
+      0,
+
+      'FINANCE_ONLY',
+      ?,
+
+      1,
+      ?,
+      ?,
+
+      ?,
+      ?,
+
+      1
+    )
+  `,
       [
         normalizedCode,
         transactionName,
         description,
+
+        assessmentCategory,
+
+        allowStudentRequest ? 1 : 0,
+
         allowAmountOverride ? 1 : 0,
+
         defaultAmount,
+
+        autoAssessEnabled ? 1 : 0,
       ],
     );
-
     return res.status(201).json({
       success: true,
 
@@ -599,11 +719,19 @@ router.post("/transaction-types", async (req, res) => {
 
         workflow_type: "FINANCE_ONLY",
 
+        assessment_category: assessmentCategory,
+
+        allow_student_request: allowStudentRequest,
+
+        auto_assess_enabled: autoAssessEnabled,
+
+        assessment_method: autoAssessEnabled ? "AUTOMATIC" : "MANUAL",
+
         allow_manual_creation: true,
 
         allow_amount_override: allowAmountOverride,
 
-        default_amount: defaultAmount,
+        default_amount: defaultAmount === null ? null : Number(defaultAmount),
 
         is_active: true,
       },
@@ -621,6 +749,17 @@ router.post("/transaction-types", async (req, res) => {
       });
     }
 
+    if (
+      Number.isInteger(error.status) &&
+      error.status >= 400 &&
+      error.status < 500
+    ) {
+      return res.status(error.status).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+    }
     return res.status(500).json({
       success: false,
 
@@ -631,131 +770,478 @@ router.post("/transaction-types", async (req, res) => {
   }
 });
 // ============================================================
-// UPDATE DEFAULT TRANSACTION AMOUNT
-//
-// PATCH
-// /api/finance/tickets/transaction-types/:transactionCode/amount
-//
-// Example body:
-// {
-//   "default_amount": 100
-// }
+// UPDATE FINANCE TRANSACTION CONFIGURATION
 // ============================================================
 
-router.patch("/transaction-types/:transactionCode/amount", async (req, res) => {
+async function updateTransactionConfiguration(req, res, amountOnly = false) {
   const financeUserId = getFinanceUserId(req, res);
 
   if (!financeUserId) {
     return;
   }
 
-  const transactionCode = String(req.params.transactionCode || "")
-    .trim()
-    .toUpperCase();
-
-  if (!transactionCode) {
-    return res.status(400).json({
-      success: false,
-
-      code: "TRANSACTION_CODE_REQUIRED",
-
-      message: "Transaction code is required.",
-    });
-  }
-
-  const defaultAmount = toMoney(req.body?.default_amount);
-
-  if (defaultAmount === null || defaultAmount <= 0) {
-    return res.status(400).json({
-      success: false,
-
-      code: "INVALID_DEFAULT_AMOUNT",
-
-      message: "Default amount must be greater than zero.",
-    });
-  }
+  let connection;
+  let transactionActive = false;
 
   try {
-    const [rows] = await db.execute(
+    // 1. Validate transaction code
+    const transactionCode = String(req.params.transactionCode || "")
+      .trim()
+      .toUpperCase();
+
+    if (!transactionCode) {
+      throw ticketAssessmentError(
+        400,
+        "TRANSACTION_CODE_REQUIRED",
+        "Transaction code is required.",
+      );
+    }
+
+    // 2. Validate request body
+    const body = req.body;
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw ticketAssessmentError(
+        400,
+        "INVALID_TRANSACTION_CONFIGURATION",
+        "A valid configuration is required.",
+      );
+    }
+
+    const allowedFields = new Set(
+      amountOnly
+        ? ["default_amount"]
+        : [
+            "default_amount",
+            "assessment_category",
+            "allow_amount_override",
+            "allow_student_request",
+            "allow_manual_creation",
+            "auto_assess_enabled",
+            "is_active",
+          ],
+    );
+
+    const fields = Object.keys(body);
+
+    if (
+      fields.length === 0 ||
+      fields.some((field) => !allowedFields.has(field))
+    ) {
+      throw ticketAssessmentError(
+        400,
+        "UNSUPPORTED_CONFIGURATION_FIELDS",
+        "The request contains missing or unsupported configuration fields.",
+      );
+    }
+
+    const hasField = (field) =>
+      Object.prototype.hasOwnProperty.call(body, field);
+
+    // 3. Configuration validators
+    const readFlag = (field, currentValue) => {
+      if (!hasField(field)) {
+        return Number(currentValue) === 1;
+      }
+
+      const value = body[field];
+
+      if (value === true || value === 1 || value === "1") {
+        return true;
+      }
+
+      if (value === false || value === 0 || value === "0") {
+        return false;
+      }
+
+      throw ticketAssessmentError(
+        400,
+        "INVALID_TRANSACTION_CONFIGURATION",
+        `${field} must be enabled or disabled.`,
+      );
+    };
+
+    const readDefaultAmount = (value) => {
+      if (value === null) {
+        return null;
+      }
+
+      if (!["number", "string"].includes(typeof value)) {
+        throw ticketAssessmentError(
+          400,
+          "INVALID_DEFAULT_AMOUNT",
+          "A valid default amount is required.",
+        );
+      }
+
+      try {
+        return validateAssessmentAmount(value);
+      } catch {
+        throw ticketAssessmentError(
+          400,
+          "INVALID_DEFAULT_AMOUNT",
+          "Default amount must be positive and contain no more than two decimal places.",
+        );
+      }
+    };
+
+    // 4. Start transaction
+    connection = await db.getConnection();
+
+    await connection.beginTransaction();
+
+    transactionActive = true;
+
+    // 5. Lock existing transaction configuration
+    const [rows] = await connection.execute(
       `
-          SELECT
-            transaction_type_id,
-            transaction_code,
-            transaction_name,
-            is_active
+        SELECT
+          transaction_type_id,
+          transaction_code,
+          transaction_name,
+          description,
+          workflow_type,
+          requires_grade_reference,
+          assessment_category,
+          allow_manual_creation,
+          allow_student_request,
+          allow_amount_override,
+          default_amount,
+          auto_assess_enabled,
+          is_active
 
-          FROM finance_transaction_types
+        FROM finance_transaction_types
 
-          WHERE transaction_code = ?
+        WHERE transaction_code = ?
 
-          LIMIT 1
-        `,
+        LIMIT 1
+
+        FOR UPDATE
+      `,
       [transactionCode],
     );
 
     if (rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-
-        code: "FINANCE_TRANSACTION_TYPE_NOT_FOUND",
-
-        message: "Finance transaction type was not found.",
-      });
+      throw ticketAssessmentError(
+        404,
+        "FINANCE_TRANSACTION_TYPE_NOT_FOUND",
+        "Finance transaction type was not found.",
+      );
     }
 
-    const transactionType = rows[0];
+    const current = rows[0];
 
-    if (!Boolean(transactionType.is_active)) {
-      return res.status(409).json({
-        success: false,
-
-        code: "FINANCE_TRANSACTION_TYPE_INACTIVE",
-
-        message: "Inactive transaction types cannot be updated.",
-      });
+    // Preserve the original amount endpoint restriction
+    if (amountOnly && Number(current.is_active) !== 1) {
+      throw ticketAssessmentError(
+        409,
+        "FINANCE_TRANSACTION_TYPE_INACTIVE",
+        "Inactive transaction types cannot be updated through the amount endpoint.",
+      );
     }
 
-    await db.execute(
-      `
+    // 6. Determine requested amount
+    const defaultAmount = hasField("default_amount")
+      ? readDefaultAmount(body.default_amount)
+      : readDefaultAmount(current.default_amount);
+
+    if (amountOnly && defaultAmount === null) {
+      throw ticketAssessmentError(
+        400,
+        "INVALID_DEFAULT_AMOUNT",
+        "Default amount must be greater than zero.",
+      );
+    }
+
+    // 7. Check supported assessment workflows
+    const supportedWorkflow =
+      ["FINANCE_ONLY", "DOCUMENT_REQUEST"].includes(current.workflow_type) &&
+      Number(current.requires_grade_reference) === 0;
+
+    // Preserve separate legacy workflows through
+    // the original amount-only endpoint.
+    if (!supportedWorkflow) {
+      if (!amountOnly) {
+        throw ticketAssessmentError(
+          409,
+          "UNSUPPORTED_ASSESSMENT_WORKFLOW",
+          "This transaction requires a separate configuration workflow.",
+        );
+      }
+
+      await connection.execute(
+        `
           UPDATE finance_transaction_types
 
           SET default_amount = ?
 
           WHERE transaction_type_id = ?
         `,
-      [defaultAmount, Number(transactionType.transaction_type_id)],
+        [defaultAmount, current.transaction_type_id],
+      );
+
+      await connection.commit();
+
+      transactionActive = false;
+
+      return res.status(200).json({
+        success: true,
+
+        code: "FINANCE_DEFAULT_AMOUNT_UPDATED",
+
+        message: "Default amount updated successfully.",
+
+        transaction_type: {
+          transaction_type_id: Number(current.transaction_type_id),
+
+          transaction_code: current.transaction_code,
+
+          transaction_name: current.transaction_name,
+
+          default_amount: Number(defaultAmount),
+        },
+      });
+    }
+
+    // 8. Merge requested configuration
+    const allowAmountOverride = readFlag(
+      "allow_amount_override",
+      current.allow_amount_override,
     );
+
+    const allowStudentRequest = readFlag(
+      "allow_student_request",
+      current.allow_student_request,
+    );
+
+    const allowManualCreation = readFlag(
+      "allow_manual_creation",
+      current.allow_manual_creation,
+    );
+
+    const autoAssessEnabled = readFlag(
+      "auto_assess_enabled",
+      current.auto_assess_enabled,
+    );
+
+    const isActive = readFlag("is_active", current.is_active);
+
+    // 9. Resolve the official assessment category
+    const documentCategories = {
+      COR: "COR",
+      COG: "COG",
+      CERTIFICATION: "CERTIFICATION",
+      HD: "HONORABLE_DISMISSAL",
+      CAV: "CAV",
+      CTC: "CTC",
+      TOR: "TOR",
+    };
+
+    const supportedCategories = new Set([
+      "CERTIFICATION",
+      "HONORABLE_DISMISSAL",
+      "COG",
+      "CAV",
+      "CTC",
+      "TOR",
+      "COR",
+      "OTHERS",
+    ]);
+
+    let expectedCategory;
+
+    if (current.workflow_type === "DOCUMENT_REQUEST") {
+      expectedCategory = documentCategories[current.transaction_code];
+    } else {
+      const legacyCategories = {
+        COR_REQ: "COR",
+        COG_REQ: "COG",
+      };
+
+      expectedCategory =
+        current.assessment_category ??
+        legacyCategories[current.transaction_code] ??
+        "OTHERS";
+    }
+
+    if (!supportedCategories.has(expectedCategory)) {
+      throw ticketAssessmentError(
+        409,
+        "ASSESSMENT_CATEGORY_NOT_CONFIGURED",
+        "The transaction assessment category requires review.",
+      );
+    }
+
+    const assessmentCategory = hasField("assessment_category")
+      ? body.assessment_category
+      : (current.assessment_category ?? expectedCategory);
+
+    // Prevent changing official classifications
+    if (assessmentCategory !== expectedCategory) {
+      throw ticketAssessmentError(
+        409,
+        "ASSESSMENT_CATEGORY_CHANGE_NOT_ALLOWED",
+        "The official assessment category cannot be changed.",
+      );
+    }
+
+    // Preserve the existing document creation workflow
+    if (
+      current.workflow_type === "DOCUMENT_REQUEST" &&
+      allowManualCreation !== (Number(current.allow_manual_creation) === 1)
+    ) {
+      throw ticketAssessmentError(
+        409,
+        "DOCUMENT_WORKFLOW_CHANGE_NOT_ALLOWED",
+        "Document request creation must use its existing workflow.",
+      );
+    }
+
+    // 10. Validate combined pricing rules
+    if (!allowAmountOverride && defaultAmount === null) {
+      throw ticketAssessmentError(
+        400,
+        "FIXED_AMOUNT_REQUIRED",
+        "A fixed-price transaction requires a default amount.",
+      );
+    }
+
+    if (autoAssessEnabled && allowAmountOverride) {
+      throw ticketAssessmentError(
+        400,
+        "INVALID_AUTOMATIC_ASSESSMENT_CONFIGURATION",
+        "Automatic assessment requires a fixed amount without overrides.",
+      );
+    }
+
+    if (autoAssessEnabled && defaultAmount === null) {
+      throw ticketAssessmentError(
+        400,
+        "AUTOMATIC_ASSESSMENT_AMOUNT_REQUIRED",
+        "Automatic assessment requires a configured default amount.",
+      );
+    }
+
+    // 11. Update transaction configuration only
+    await connection.execute(
+      `
+        UPDATE finance_transaction_types
+
+        SET
+          assessment_category = ?,
+
+          default_amount = ?,
+
+          allow_amount_override = ?,
+
+          allow_student_request = ?,
+
+          allow_manual_creation = ?,
+
+          auto_assess_enabled = ?,
+
+          is_active = ?
+
+        WHERE transaction_type_id = ?
+      `,
+      [
+        assessmentCategory,
+        defaultAmount,
+        allowAmountOverride ? 1 : 0,
+        allowStudentRequest ? 1 : 0,
+        allowManualCreation ? 1 : 0,
+        autoAssessEnabled ? 1 : 0,
+        isActive ? 1 : 0,
+        current.transaction_type_id,
+      ],
+    );
+
+    // 12. Commit configuration changes
+    await connection.commit();
+
+    transactionActive = false;
 
     return res.status(200).json({
       success: true,
 
-      code: "FINANCE_DEFAULT_AMOUNT_UPDATED",
+      code: amountOnly
+        ? "FINANCE_DEFAULT_AMOUNT_UPDATED"
+        : "FINANCE_TRANSACTION_CONFIGURATION_UPDATED",
 
-      message: `${transactionType.transaction_name} default amount updated successfully.`,
+      message: "Finance transaction configuration updated successfully.",
 
       transaction_type: {
-        transaction_type_id: Number(transactionType.transaction_type_id),
+        transaction_type_id: Number(current.transaction_type_id),
 
-        transaction_code: transactionType.transaction_code,
+        transaction_code: current.transaction_code,
 
-        transaction_name: transactionType.transaction_name,
+        transaction_name: current.transaction_name,
 
-        default_amount: defaultAmount,
+        workflow_type: current.workflow_type,
+
+        assessment_category: assessmentCategory,
+
+        default_amount: defaultAmount === null ? null : Number(defaultAmount),
+
+        allow_amount_override: allowAmountOverride,
+
+        allow_student_request: allowStudentRequest,
+
+        allow_manual_creation: allowManualCreation,
+
+        auto_assess_enabled: autoAssessEnabled,
+
+        assessment_method: autoAssessEnabled ? "AUTOMATIC" : "MANUAL",
+
+        is_active: isActive,
       },
     });
   } catch (error) {
-    console.error("UPDATE FINANCE DEFAULT AMOUNT ERROR:", error);
+    if (connection && transactionActive) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error(
+          "TRANSACTION CONFIGURATION ROLLBACK ERROR:",
+          rollbackError,
+        );
+      }
+    }
 
-    return res.status(500).json({
+    console.error("UPDATE FINANCE TRANSACTION CONFIGURATION ERROR:", error);
+
+    const isKnownError =
+      Number.isInteger(error.status) &&
+      error.status >= 400 &&
+      error.status < 500;
+
+    return res.status(isKnownError ? error.status : 500).json({
       success: false,
 
-      code: "FINANCE_DEFAULT_AMOUNT_UPDATE_FAILED",
+      code: isKnownError
+        ? error.code
+        : "FINANCE_TRANSACTION_CONFIGURATION_UPDATE_FAILED",
 
-      message: "Failed to update the Finance default amount.",
+      message: isKnownError
+        ? error.message
+        : "Failed to update Finance transaction configuration.",
     });
+  } finally {
+    if (connection) {
+      connection.release();
+    }
   }
-});
+}
 
+// Preserve existing frontend endpoint
+router.patch("/transaction-types/:transactionCode/amount", (req, res) =>
+  updateTransactionConfiguration(req, res, true),
+);
+
+// Full assessment configuration endpoint
+router.patch("/transaction-types/:transactionCode/configuration", (req, res) =>
+  updateTransactionConfiguration(req, res, false),
+);
 // ============================================================
 // SEARCH STUDENTS FOR FINANCE
 //
@@ -1797,190 +2283,241 @@ router.post("/manual", async (req, res) => {
     return;
   }
 
-  const studentId = Number(req.body?.student_id);
-
-  if (!Number.isInteger(studentId) || studentId <= 0) {
-    return res.status(400).json({
-      success: false,
-      code: "INVALID_STUDENT_ID",
-      message: "A valid student ID is required.",
-    });
-  }
-
-  const transactionCode = String(req.body?.transaction_code || "")
-    .trim()
-    .toUpperCase();
-
-  if (!transactionCode) {
-    return res.status(400).json({
-      success: false,
-      code: "TRANSACTION_CODE_REQUIRED",
-      message: "Transaction code is required.",
-    });
-  }
-
-  const requestedAmount =
-    req.body?.amount_due === undefined ||
-    req.body?.amount_due === null ||
-    req.body?.amount_due === ""
-      ? null
-      : toMoney(req.body.amount_due);
-
-  if (
-    req.body?.amount_due !== undefined &&
-    req.body?.amount_due !== null &&
-    req.body?.amount_due !== "" &&
-    (requestedAmount === null || requestedAmount <= 0)
-  ) {
-    return res.status(400).json({
-      success: false,
-      code: "INVALID_AMOUNT_DUE",
-      message: "Amount due must be greater than zero.",
-    });
-  }
-
-  const financeRemarks = cleanOptionalText(req.body?.remarks, 500);
-
   let connection;
   let transactionActive = false;
 
   try {
+    // 1. Validate request fields
+    const body = req.body;
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw ticketAssessmentError(
+        400,
+        "INVALID_MANUAL_TRANSACTION_REQUEST",
+        "A valid transaction request is required.",
+      );
+    }
+
+    const allowedFields = new Set([
+      "student_id",
+      "transaction_code",
+      "amount_due",
+      "remarks",
+      "last_attendance_at_ptc",
+      "payment_description",
+    ]);
+
+    const unsupportedFields = Object.keys(body).filter(
+      (field) => !allowedFields.has(field),
+    );
+
+    if (unsupportedFields.length > 0) {
+      throw ticketAssessmentError(
+        400,
+        "UNSUPPORTED_ASSESSMENT_FIELDS",
+        "The request contains unsupported transaction fields.",
+      );
+    }
+
+    const studentId = validateAssessmentId(
+      body.student_id,
+      "INVALID_STUDENT_ID",
+      "A valid student ID is required.",
+    );
+
+    const transactionCode =
+      typeof body.transaction_code === "string"
+        ? body.transaction_code.trim().toUpperCase()
+        : "";
+
+    if (!transactionCode || transactionCode.length > 50) {
+      throw ticketAssessmentError(
+        400,
+        "TRANSACTION_CODE_REQUIRED",
+        "A valid transaction code is required.",
+      );
+    }
+
+    const lastAttendance = validateLastAttendance(body.last_attendance_at_ptc);
+
+    const financeRemarks = cleanOptionalText(body.remarks, 500);
+
+    // 2. Validate optional requested amount
+    const hasRequestedAmount =
+      body.amount_due !== undefined &&
+      body.amount_due !== null &&
+      body.amount_due !== "";
+
+    let requestedAmount = null;
+
+    if (hasRequestedAmount) {
+      if (!["number", "string"].includes(typeof body.amount_due)) {
+        throw ticketAssessmentError(
+          400,
+          "INVALID_ASSESSMENT_AMOUNT",
+          "A valid assessment amount is required.",
+        );
+      }
+
+      requestedAmount = validateAssessmentAmount(body.amount_due);
+    }
+
+    // 3. Start database transaction
     connection = await db.getConnection();
 
     await connection.beginTransaction();
+
     transactionActive = true;
 
+    // 4. Retrieve student information
     const [studentRows] = await connection.execute(
       `
         SELECT
-          student_id,
-          student_number,
-          first_name,
-          middle_name,
-          last_name
-        FROM students
-        WHERE student_id = ?
+          s.student_id,
+          s.student_number,
+          s.first_name,
+          s.middle_name,
+          s.last_name,
+          s.course_id,
+          c.course_code,
+          s.year_level,
+          s.section_id,
+          sec.section_name
+
+        FROM students s
+
+        LEFT JOIN courses c
+          ON c.course_id = s.course_id
+
+        LEFT JOIN sections sec
+          ON sec.section_id = s.section_id
+
+        WHERE s.student_id = ?
+
         LIMIT 1
+
+        FOR UPDATE
       `,
       [studentId],
     );
 
     if (studentRows.length === 0) {
-      await connection.rollback();
-      transactionActive = false;
-
-      return res.status(404).json({
-        success: false,
-        code: "STUDENT_NOT_FOUND",
-        message: "Student was not found.",
-      });
+      throw ticketAssessmentError(
+        404,
+        "STUDENT_NOT_FOUND",
+        "Student was not found.",
+      );
     }
 
-    const student = studentRows[0];
+    const student = buildStudentAssessmentSnapshot(studentRows[0]);
 
+    // 5. Retrieve transaction type
     const [typeRows] = await connection.execute(
       `
         SELECT
-          transaction_type_id,
-          transaction_code,
-          transaction_name,
-          description,
-          workflow_type,
-          allow_manual_creation,
-          allow_amount_override,
-          default_amount,
-          is_active
+          transaction_type_id
+
         FROM finance_transaction_types
+
         WHERE transaction_code = ?
+
         LIMIT 1
+
+        FOR UPDATE
       `,
       [transactionCode],
     );
 
     if (typeRows.length === 0) {
-      await connection.rollback();
-      transactionActive = false;
-
-      return res.status(404).json({
-        success: false,
-        code: "FINANCE_TRANSACTION_TYPE_NOT_FOUND",
-        message: "Finance transaction type was not found.",
-      });
+      throw ticketAssessmentError(
+        404,
+        "FINANCE_TRANSACTION_TYPE_NOT_FOUND",
+        "Finance transaction type was not found.",
+      );
     }
 
-    const transactionType = typeRows[0];
+    const transactionType = await getAssessmentTransactionType({
+      transactionTypeId: typeRows[0].transaction_type_id,
 
-    if (!Boolean(transactionType.is_active)) {
-      await connection.rollback();
-      transactionActive = false;
+      requester: "FINANCE",
 
-      return res.status(409).json({
-        success: false,
-        code: "FINANCE_TRANSACTION_TYPE_INACTIVE",
-        message: "This Finance transaction type is inactive.",
-      });
-    }
+      executor: connection,
 
+      lockForWrite: true,
+    });
+
+    // Preserve existing manual ticket workflow restrictions
     if (
       transactionType.workflow_type !== "FINANCE_ONLY" ||
-      !Boolean(transactionType.allow_manual_creation)
+      Number(transactionType.requires_grade_reference) !== 0
     ) {
-      await connection.rollback();
-      transactionActive = false;
-
-      return res.status(403).json({
-        success: false,
-        code: "MANUAL_TRANSACTION_NOT_ALLOWED",
-        message:
-          "This transaction type cannot be manually assigned by Finance.",
-      });
+      throw ticketAssessmentError(
+        403,
+        "MANUAL_TRANSACTION_NOT_ALLOWED",
+        "This transaction requires a different request workflow.",
+      );
     }
+
+    // 6. Determine payment description
+    const paymentDescription = resolvePaymentDescription(
+      transactionType,
+      body.payment_description,
+    );
+
+    // 7. Determine authorized assessment amount
+    const allowAmountOverride =
+      Number(transactionType.allow_amount_override) === 1;
 
     const defaultAmount =
       transactionType.default_amount === null
         ? null
-        : Number(transactionType.default_amount);
+        : validateAssessmentAmount(transactionType.default_amount);
 
-    let finalAmountDue = defaultAmount;
+    let finalAmountDue;
 
-    if (requestedAmount !== null) {
-      if (!Boolean(transactionType.allow_amount_override)) {
-        if (
-          defaultAmount !== null &&
-          !moneyEquals(defaultAmount, requestedAmount)
-        ) {
-          await connection.rollback();
-          transactionActive = false;
+    if (allowAmountOverride) {
+      finalAmountDue = requestedAmount ?? defaultAmount;
 
-          return res.status(409).json({
-            success: false,
-            code: "AMOUNT_OVERRIDE_NOT_ALLOWED",
-            message:
-              "This transaction uses its configured default amount and cannot be overridden.",
-            default_amount: defaultAmount,
-          });
-        }
-      } else {
-        finalAmountDue = requestedAmount;
+      if (finalAmountDue === null) {
+        throw ticketAssessmentError(
+          400,
+          "AMOUNT_DUE_REQUIRED",
+          "Finance must provide an assessment amount.",
+        );
       }
+    } else {
+      if (defaultAmount === null) {
+        throw ticketAssessmentError(
+          409,
+          "ASSESSMENT_AMOUNT_NOT_CONFIGURED",
+          "This transaction has no configured fixed amount.",
+        );
+      }
+
+      if (
+        requestedAmount !== null &&
+        !moneyEquals(requestedAmount, defaultAmount)
+      ) {
+        throw ticketAssessmentError(
+          409,
+          "AMOUNT_OVERRIDE_NOT_ALLOWED",
+          "The configured transaction amount cannot be changed.",
+        );
+      }
+
+      finalAmountDue = defaultAmount;
     }
 
-    if (finalAmountDue === null || finalAmountDue <= 0) {
-      await connection.rollback();
-      transactionActive = false;
+    // 8. Resolve authenticated Finance officer
+    const officer = await resolveFinanceOfficer({
+      connection,
+      userId: financeUserId,
+    });
 
-      return res.status(400).json({
-        success: false,
-        code: "AMOUNT_DUE_REQUIRED",
-        message:
-          "This transaction type has no default amount. Finance must provide an amount due.",
-      });
-    }
-
+    // 9. Create Finance ticket
     const [insertResult] = await connection.execute(
       `
-        INSERT INTO finance_tickets
-        (
+        INSERT INTO finance_tickets (
           ticket_number,
           student_id,
           transaction_type_id,
@@ -1994,6 +2531,7 @@ router.post("/manual", async (req, res) => {
           finance_remarks,
           created_by
         )
+
         VALUES (
           CONCAT('TMP-', UUID()),
           ?,
@@ -2010,7 +2548,7 @@ router.post("/manual", async (req, res) => {
         )
       `,
       [
-        studentId,
+        student.student_id,
         Number(transactionType.transaction_type_id),
         finalAmountDue,
         financeRemarks,
@@ -2019,57 +2557,196 @@ router.post("/manual", async (req, res) => {
     );
 
     const ticketId = Number(insertResult.insertId);
+
     const year = new Date().getFullYear();
 
-    const ticketNumber = `FIN-${transactionType.transaction_code}-${year}-${String(
+    const ticketNumber = `FIN-${transactionType.transaction_code.slice(0, 24)}-${year}-${String(
       ticketId,
     ).padStart(6, "0")}`;
 
-    await connection.execute(
+    const [ticketNumberUpdate] = await connection.execute(
       `
-        UPDATE finance_tickets
-        SET ticket_number = ?
-        WHERE ticket_id = ?
-      `,
+          UPDATE finance_tickets
+
+          SET ticket_number = ?
+
+          WHERE ticket_id = ?
+        `,
       [ticketNumber, ticketId],
     );
 
+    if (ticketNumberUpdate.affectedRows !== 1) {
+      throw ticketAssessmentError(
+        409,
+        "FINANCE_TICKET_NUMBER_UPDATE_FAILED",
+        "Failed to assign the Finance ticket number.",
+      );
+    }
+
+    // 10. Create completed manual assessment
+    const [assessmentResult] = await connection.execute(
+      `
+          INSERT INTO finance_ticket_assessments (
+            ticket_id,
+            last_attendance_at_ptc,
+            student_name_snapshot,
+            student_number_snapshot,
+            program_year_section_snapshot,
+            payment_category,
+            payment_description,
+            assessed_amount,
+            assessment_method,
+            assessed_by,
+            assessed_at,
+            officer_name_snapshot,
+            officer_position_snapshot
+          )
+
+          VALUES (
+            ?,
+            ?,
+            ?,
+            ?,
+            ?,
+            ?,
+            ?,
+            ?,
+            'MANUAL',
+            ?,
+            NOW(),
+            ?,
+            ?
+          )
+        `,
+      [
+        ticketId,
+
+        lastAttendance,
+
+        student.student_name_snapshot,
+
+        student.student_number_snapshot,
+
+        student.program_year_section_snapshot,
+
+        transactionType.assessment_category,
+
+        paymentDescription,
+
+        finalAmountDue,
+
+        financeUserId,
+
+        officer.officer_name,
+
+        officer.officer_position,
+      ],
+    );
+
+    const assessmentId = Number(assessmentResult.insertId);
+
+    // 11. Read the persisted assessment timestamp
+    const [savedRows] = await connection.execute(
+      `
+        SELECT
+          assessment_id,
+          assessed_at
+
+        FROM finance_ticket_assessments
+
+        WHERE assessment_id = ?
+          AND ticket_id = ?
+
+        LIMIT 1
+      `,
+      [assessmentId, ticketId],
+    );
+
+    if (savedRows.length !== 1) {
+      throw ticketAssessmentError(
+        500,
+        "ASSESSMENT_VERIFICATION_FAILED",
+        "The created assessment could not be verified.",
+      );
+    }
+
+    // 12. Commit ticket and assessment together
     await connection.commit();
+
     transactionActive = false;
 
-    const studentName = [
-      student.first_name,
-      student.middle_name,
-      student.last_name,
-    ]
-      .filter(Boolean)
-      .join(" ");
-
+    // 13. Return existing response structure
+    // with additional assessment information
     return res.status(201).json({
       success: true,
+
       code: "FINANCE_MANUAL_TRANSACTION_CREATED",
-      message: "Student Finance transaction created successfully.",
+
+      message:
+        "Student Finance transaction and assessment created successfully.",
+
       ticket: {
         ticket_id: ticketId,
+
         ticket_number: ticketNumber,
+
         source_type: "FINANCE_MANUAL",
 
         student: {
-          student_id: Number(student.student_id),
-          student_number: student.student_number,
-          student_name: studentName,
+          student_id: student.student_id,
+
+          student_number: student.student_number_snapshot,
+
+          student_name: student.student_name_snapshot,
         },
 
         transaction: {
           transaction_type_id: Number(transactionType.transaction_type_id),
+
           transaction_code: transactionType.transaction_code,
+
           transaction_name: transactionType.transaction_name,
+
           workflow_type: transactionType.workflow_type,
         },
 
+        assessment: {
+          assessment_id: assessmentId,
+
+          assessment_status: "ASSESSED",
+
+          assessment_method: "MANUAL",
+
+          payment_category: transactionType.assessment_category,
+
+          payment_description: paymentDescription,
+
+          last_attendance_at_ptc: lastAttendance,
+
+          program_year_section: student.program_year_section_snapshot,
+
+          assessed_amount: Number(finalAmountDue),
+
+          assessed_by: financeUserId,
+
+          assessed_at: savedRows[0].assessed_at,
+
+          officer_name: officer.officer_name,
+
+          officer_position: officer.officer_position,
+
+          can_proceed_to_payment: true,
+
+          can_view_assessment_slip: true,
+
+          can_print_assessment_slip: true,
+        },
+
         payment: {
-          amount_due: finalAmountDue,
+          amount_due: Number(finalAmountDue),
+
           amount_paid: 0,
+
           payment_status: "Pending Payment",
         },
 
@@ -2094,10 +2771,21 @@ router.post("/manual", async (req, res) => {
 
     console.error("CREATE MANUAL FINANCE TRANSACTION ERROR:", error);
 
-    return res.status(500).json({
+    const isKnownError =
+      Number.isInteger(error.status) &&
+      error.status >= 400 &&
+      error.status < 500;
+
+    return res.status(isKnownError ? error.status : 500).json({
       success: false,
-      code: "FINANCE_MANUAL_TRANSACTION_CREATE_FAILED",
-      message: "Failed to create the student Finance transaction.",
+
+      code: isKnownError
+        ? error.code
+        : "FINANCE_MANUAL_TRANSACTION_CREATE_FAILED",
+
+      message: isKnownError
+        ? error.message
+        : "Failed to create the student Finance transaction.",
     });
   } finally {
     if (connection) {
@@ -2613,6 +3301,117 @@ router.patch("/:ticketNumber/pay", async (req, res) => {
       }
     }
 
+    // ========================================================
+    // 5A. VALIDATE TRANSACTION ASSESSMENT BEFORE PAYMENT
+    // ========================================================
+
+    const [assessmentRows] = await connection.execute(
+      `
+    SELECT
+      assessment_id,
+      ticket_id,
+      assessment_method,
+      assessed_amount,
+      assessed_at,
+      assessed_by,
+      officer_name_snapshot,
+      officer_position_snapshot
+
+    FROM finance_ticket_assessments
+
+    WHERE ticket_id = ?
+
+    LIMIT 1
+    FOR UPDATE
+  `,
+      [ticket.ticket_id],
+    );
+    const assessment = assessmentRows[0] ?? null;
+
+    // Require an assessment for supported transaction workflows
+    const requiresAssessment = ["FINANCE_ONLY", "DOCUMENT_REQUEST"].includes(
+      ticket.workflow_type,
+    );
+
+    // Prevent payment without an assessment record
+    if (requiresAssessment && !assessment) {
+      await connection.rollback();
+
+      transactionActive = false;
+
+      return res.status(409).json({
+        success: false,
+
+        code: "ASSESSMENT_RECORD_REQUIRED",
+
+        message:
+          "This transaction requires a valid assessment record before payment can be recorded.",
+
+        assessment_status: "MISSING_ASSESSMENT",
+
+        ticket_number: ticket.ticket_number,
+      });
+    }
+
+    // Existing assessment-based transactions
+    if (assessment) {
+      const isCompletedAssessment =
+        ["AUTOMATIC", "MANUAL"].includes(assessment.assessment_method) &&
+        assessment.assessed_amount !== null &&
+        Number.isFinite(Number(assessment.assessed_amount)) &&
+        Number(assessment.assessed_amount) > 0 &&
+        assessment.assessed_at !== null &&
+        Boolean(assessment.officer_name_snapshot?.trim()) &&
+        Boolean(assessment.officer_position_snapshot?.trim()) &&
+        ((assessment.assessment_method === "AUTOMATIC" &&
+          assessment.assessed_by === null) ||
+          (assessment.assessment_method === "MANUAL" &&
+            assessment.assessed_by !== null));
+
+      // Block payment while assessment is incomplete
+      if (!isCompletedAssessment) {
+        await connection.rollback();
+
+        transactionActive = false;
+
+        return res.status(409).json({
+          success: false,
+
+          code: "ASSESSMENT_REQUIRED_BEFORE_PAYMENT",
+
+          message:
+            "This transaction must be assessed before payment can be recorded.",
+
+          assessment_status: "PENDING_ASSESSMENT",
+        });
+      }
+
+      // Ensure the ticket amount matches the completed assessment
+      if (
+        ticket.amount_due === null ||
+        !moneyEquals(
+          Number(ticket.amount_due),
+          Number(assessment.assessed_amount),
+        )
+      ) {
+        await connection.rollback();
+
+        transactionActive = false;
+
+        return res.status(409).json({
+          success: false,
+
+          code: "ASSESSMENT_AMOUNT_MISMATCH",
+
+          message: "The ticket amount does not match the completed assessment.",
+
+          assessed_amount: Number(assessment.assessed_amount),
+
+          amount_due:
+            ticket.amount_due === null ? null : Number(ticket.amount_due),
+        });
+      }
+    }
     // ========================================================
     // 6. DETERMINE AMOUNT DUE
     // ========================================================

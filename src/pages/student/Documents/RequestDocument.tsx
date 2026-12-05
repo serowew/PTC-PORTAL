@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -18,7 +18,58 @@ import { authService } from "../../../services/auth.service";
 import { apiUrl } from "../../../services/api";
 import "../../../styles/StudentRequestDocument.css";
 const DOCUMENT_REQUEST_API = apiUrl("/api/student/document-requests");
-type DocumentType = "COR" | "COG";
+type DocumentType =
+  | "COR"
+  | "COG"
+  | "CERTIFICATION"
+  | "HD"
+  | "CAV"
+  | "CTC"
+  | "TOR";
+const ASSESSMENT_TYPES_API = apiUrl(
+  "/api/student/assessments/transaction-types",
+);
+const DOCUMENT_LABELS: Record<DocumentType, string> = {
+  COR: "Certificate of Registration",
+  COG: "Certificate of Grades",
+  CERTIFICATION: "Certification",
+  HD: "Honorable Dismissal",
+  CAV: "Certification, Authentication and Verification",
+  CTC: "Certified True Copy",
+  TOR: "Transcript of Records",
+};
+const ENROLLMENT_REQUIRED_DOCUMENTS = new Set<DocumentType>(["COR", "COG"]);
+interface DocumentTransactionType {
+  transaction_type_id: number;
+  transaction_code: DocumentType;
+  transaction_name: string;
+  workflow_type: string;
+  assessment_method?: "AUTOMATIC" | "MANUAL";
+  auto_assess_enabled?: boolean | number;
+  default_amount?: number | string | null;
+  assessed_amount?: number | string | null;
+}
+interface DocumentAssessment {
+  assessment_id: number;
+  assessment_method: "AUTOMATIC" | "MANUAL" | null;
+  assessed_amount: number | string | null;
+  last_attendance_at_ptc: string;
+  payment_description: string;
+}
+interface DocumentAssessmentPermissions {
+  can_proceed_to_payment: boolean;
+  can_view_assessment_slip: boolean;
+  can_print_assessment_slip: boolean;
+}
+function getDocumentName(type: DocumentType) {
+  return DOCUMENT_LABELS[type] ?? type;
+}
+function isAutomatic(type: DocumentTransactionType | undefined) {
+  return (
+    type?.assessment_method === "AUTOMATIC" ||
+    Number(type?.auto_assess_enabled) === 1
+  );
+}
 interface AcademicPeriod {
   academic_year_id: number | null;
   academic_year: string | null;
@@ -41,6 +92,11 @@ interface StudentSummary {
   student_name: string;
 }
 interface DocumentRequest {
+  requires_assessment?: boolean;
+  assessment_status?: string;
+  display_status?: string;
+  assessment?: DocumentAssessment | null;
+  permissions?: DocumentAssessmentPermissions;
   request_id: number;
   request_number: string;
   student_id: number;
@@ -65,6 +121,23 @@ interface DocumentRequest {
   registrar_completed_at: string | null;
   ticket_created_at: string | null;
 }
+// Only offer navigation for a saved assessment explicitly authorized by the API.
+function viewableAssessmentId(request: DocumentRequest | null): number | null {
+  const id = request?.assessment?.assessment_id;
+  if (
+    !request ||
+    request.permissions?.can_view_assessment_slip !== true ||
+    typeof id !== "number" ||
+    !Number.isInteger(id) ||
+    id <= 0 ||
+    id > 2147483647 ||
+    !["Pending Payment", "Paid"].includes(request.payment_status) ||
+    ["Cancelled", "Rejected"].includes(request.registrar_status) ||
+    Boolean(request.cancelled_at)
+  )
+    return null;
+  return id;
+}
 interface RequestsResponse {
   success?: boolean;
   code?: string;
@@ -74,6 +147,13 @@ interface RequestsResponse {
   requests?: DocumentRequest[];
 }
 interface CreateRequestResponse {
+  assessment?: {
+    assessment_id: number;
+    assessment_status: string;
+    assessment_method: "AUTOMATIC" | "MANUAL" | null;
+    assessed_amount: number | string | null;
+    can_proceed_to_payment: boolean;
+  };
   success?: boolean;
   code?: string;
   message?: string;
@@ -81,14 +161,8 @@ interface CreateRequestResponse {
     request_id: number;
     request_number: string;
     document_type: DocumentType;
-    enrollment_id: number;
-    academic_period: {
-      academic_year_id: number;
-      academic_year: string;
-      semester_id: number;
-      semester_name: string;
-      enrollment_status: string;
-    };
+    enrollment_id: number | null;
+    academic_period: AcademicPeriod | null;
     purpose: string | null;
     copies: number;
   };
@@ -142,18 +216,25 @@ function formatAcademicPeriod(
     | undefined,
 ) {
   if (!period?.academic_year || !period?.semester_name) {
-    return "Not recorded (legacy request)";
+    return "No specific academic period";
   }
   return `${period.academic_year} — ${period.semester_name}`;
+}
+function getDocumentDisplayStatus(request: DocumentRequest) {
+  return request.display_status ?? request.payment_status;
 }
 function paymentStatusClass(status: string) {
   if (status === "Paid") {
     return "document-status document-status--success";
   }
-  if (status === "Pending Payment") {
+  if (status === "Pending Payment" || status === "Pending Assessment") {
     return "document-status document-status--warning";
   }
-  if (status === "Cancelled" || status === "Refunded") {
+  if (
+    status === "Cancelled" ||
+    status === "Refunded" ||
+    status === "Requires Finance Review"
+  ) {
     return "document-status document-status--danger";
   }
   return "document-status document-status--neutral";
@@ -180,6 +261,26 @@ export default function RequestDocument() {
   const role = session?.role ?? null;
   const isStudent = role === "Student" && Boolean(token);
   const [documentType, setDocumentType] = useState<DocumentType>("COR");
+  const [documentTypes, setDocumentTypes] = useState<DocumentTransactionType[]>(
+    [],
+  );
+  const [loadingDocumentTypes, setLoadingDocumentTypes] = useState(true);
+  const [documentTypesError, setDocumentTypesError] = useState("");
+  const [lastAttendance, setLastAttendance] = useState("");
+  const submissionLock = useRef(false);
+  const selectedDocumentType = documentTypes.find(
+    (item) => item.transaction_code === documentType,
+  );
+  const requiresEnrollment = ENROLLMENT_REQUIRED_DOCUMENTS.has(documentType);
+  const isAutomaticAssessment = isAutomatic(selectedDocumentType);
+  const configuredAmount =
+    selectedDocumentType?.assessed_amount ??
+    selectedDocumentType?.default_amount ??
+    null;
+  const validAutomaticAmount =
+    configuredAmount !== null &&
+    Number.isFinite(Number(configuredAmount)) &&
+    Number(configuredAmount) > 0;
   const [availableEnrollments, setAvailableEnrollments] = useState<
     AvailableEnrollment[]
   >([]);
@@ -197,6 +298,7 @@ export default function RequestDocument() {
     useState<CreateRequestResponse | null>(null);
   const [selectedRequest, setSelectedRequest] =
     useState<DocumentRequest | null>(null);
+  const selectedAssessmentId = viewableAssessmentId(selectedRequest);
   useEffect(() => {
     if (!isStudent) {
       navigate("/login", {
@@ -204,6 +306,62 @@ export default function RequestDocument() {
       });
     }
   }, [isStudent, navigate]);
+  const loadDocumentTypes = useCallback(async () => {
+    if (!isStudent) return;
+    setLoadingDocumentTypes(true);
+    setDocumentTypesError("");
+    setDocumentTypes([]);
+    try {
+      const response = await authService.authFetch(ASSESSMENT_TYPES_API, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      if (response.status === 401) {
+        authService.logout();
+        navigate("/login", { replace: true });
+        return;
+      }
+      if (response.status === 403) {
+        navigate("/login", { replace: true });
+        return;
+      }
+      const data = await response.json();
+      if (
+        !response.ok ||
+        !data.success ||
+        !Array.isArray(data.data?.transaction_types)
+      ) {
+        throw new Error(data.message || "Unable to load available documents.");
+      }
+      const available = (
+        data.data.transaction_types as DocumentTransactionType[]
+      ).filter(
+        (item) =>
+          item.workflow_type === "DOCUMENT_REQUEST" &&
+          Object.prototype.hasOwnProperty.call(
+            DOCUMENT_LABELS,
+            item.transaction_code,
+          ),
+      );
+      setDocumentTypes(available);
+      setDocumentType((current) =>
+        available.some((item) => item.transaction_code === current)
+          ? current
+          : (available[0]?.transaction_code ?? "COR"),
+      );
+    } catch (error) {
+      setDocumentTypesError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load available documents.",
+      );
+    } finally {
+      setLoadingDocumentTypes(false);
+    }
+  }, [isStudent, navigate]);
+  useEffect(() => {
+    if (isStudent) void loadDocumentTypes();
+  }, [isStudent, loadDocumentTypes]);
   const loadRequests = useCallback(async () => {
     if (!isStudent) {
       return;
@@ -287,32 +445,45 @@ export default function RequestDocument() {
   }, [selectedRequest]);
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting) {
+    if (submitting || submissionLock.current) {
       return;
     }
     setErrorMessage("");
     setSuccessMessage("");
     setCreatedRequest(null);
-    if (!selectedEnrollmentId) {
+    if (loading || loadingDocumentTypes || !selectedDocumentType) {
+      setErrorMessage("Please select an available document.");
+      return;
+    }
+    if (!lastAttendance.trim() || [...lastAttendance.trim()].length > 100) {
       setErrorMessage(
-        "Please select the academic year and semester for this document request.",
+        "Last Attendance at PTC must contain 1 to 100 characters.",
       );
       return;
     }
-    const selectedEnrollmentExists = availableEnrollments.some(
-      (enrollment) =>
-        Number(enrollment.enrollment_id) === Number(selectedEnrollmentId),
-    );
-    if (!selectedEnrollmentExists) {
-      setErrorMessage(
-        "The selected academic period is no longer available. Refresh the page and choose again.",
-      );
+    if (requiresEnrollment && !selectedEnrollmentId) {
+      setErrorMessage("Please select an approved academic period.");
+      return;
+    }
+    if (
+      selectedEnrollmentId !== null &&
+      !availableEnrollments.some(
+        (enrollment) =>
+          Number(enrollment.enrollment_id) === Number(selectedEnrollmentId),
+      )
+    ) {
+      setErrorMessage("The selected academic period is no longer available.");
+      return;
+    }
+    if (isAutomaticAssessment && !validAutomaticAmount) {
+      setErrorMessage("The automatic assessment amount is unavailable.");
       return;
     }
     if (!Number.isInteger(copies) || copies < 1) {
       setErrorMessage("Copies must be at least 1.");
       return;
     }
+    submissionLock.current = true;
     try {
       setSubmitting(true);
       const response = await authService.authFetch(DOCUMENT_REQUEST_API, {
@@ -326,6 +497,7 @@ export default function RequestDocument() {
           enrollment_id: selectedEnrollmentId,
           purpose: purpose.trim(),
           copies,
+          last_attendance_at_ptc: lastAttendance.trim(),
         }),
       });
       if (response.status === 401) {
@@ -358,6 +530,7 @@ export default function RequestDocument() {
       setSelectedEnrollmentId(null);
       setPurpose("");
       setCopies(1);
+      setLastAttendance("");
       await loadRequests();
     } catch (error) {
       console.error("CREATE DOCUMENT REQUEST ERROR:", error);
@@ -367,6 +540,7 @@ export default function RequestDocument() {
           : "Unable to create document request.",
       );
     } finally {
+      submissionLock.current = false;
       setSubmitting(false);
     }
   };
@@ -386,8 +560,8 @@ export default function RequestDocument() {
             </div>
             <h1>Request Document</h1>
             <p>
-              Request your Certificate of Registration or Certificate of Grades,
-              then track payment and Registrar processing from one place.
+              Request school documents and track assessment, payment, and
+              Registrar processing in one place.
             </p>
           </div>
         </section>
@@ -399,8 +573,8 @@ export default function RequestDocument() {
               </span>
               <h2>Choose a Document</h2>
               <p>
-                Select the document and approved academic period you need. A
-                Finance ticket is created automatically after submission.
+                Select the document you need and provide the required
+                information for Finance assessment.
               </p>
             </div>
           </header>
@@ -414,84 +588,105 @@ export default function RequestDocument() {
               {successMessage}
             </div>
           )}
-          {!loading && availableEnrollments.length === 0 && (
-            <div className="request-document-alert request-document-alert--warning">
-              No approved enrollment period is available for document requests.
-              A COR or COG request can only be created from an approved
-              enrollment.
-            </div>
-          )}
+          {!loading &&
+            requiresEnrollment &&
+            availableEnrollments.length === 0 && (
+              <div className="request-document-alert request-document-alert--warning">
+                No approved enrollment period is available for document
+                requests. A COR or COG request can only be created from an
+                approved enrollment.
+              </div>
+            )}
           <form className="request-document-form" onSubmit={handleSubmit}>
             <div className="request-document-field request-document-field--documents">
               <span className="request-document-field__label">
                 Available Documents
               </span>
-              <div
-                className="request-document-type-options"
-                role="radiogroup"
-                aria-label="Available documents"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={documentType === "COR"}
-                  className={`request-document-type-option ${
-                    documentType === "COR"
-                      ? "request-document-type-option--selected"
-                      : ""
-                  }`}
-                  onClick={() => setDocumentType("COR")}
-                  disabled={submitting}
+              {documentTypesError && (
+                <div
+                  className="request-document-alert request-document-alert--error"
+                  role="alert"
                 >
-                  <span className="request-document-type-option__icon">
-                    <ClipboardList size={18} aria-hidden="true" />
-                  </span>
-                  <span className="request-document-type-option__copy">
-                    <strong>Certificate of Registration</strong>
-                    <small>
-                      COR · Official enrollment and registered subjects
-                    </small>
-                  </span>
-                  {documentType === "COR" && (
-                    <CheckCircle2
-                      size={17}
-                      className="request-document-type-option__check"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={documentType === "COG"}
-                  className={`request-document-type-option ${
-                    documentType === "COG"
-                      ? "request-document-type-option--selected"
-                      : ""
-                  }`}
-                  onClick={() => setDocumentType("COG")}
-                  disabled={submitting}
+                  <p>{documentTypesError}</p>
+                  <button
+                    type="button"
+                    className="request-document-submit"
+                    onClick={() => void loadDocumentTypes()}
+                  >
+                    Try Again
+                  </button>
+                </div>
+              )}
+              {loadingDocumentTypes ? (
+                <div className="request-document-loading" role="status">
+                  <Loader2
+                    size={20}
+                    className="request-document-spin"
+                    aria-hidden="true"
+                  />
+                  <span>Loading available documents...</span>
+                </div>
+              ) : documentTypes.length === 0 ? (
+                <div className="request-document-alert request-document-alert--warning">
+                  No documents are currently available for requests.
+                </div>
+              ) : (
+                <div
+                  className="request-document-type-options"
+                  role="group"
+                  aria-label="Available documents"
                 >
-                  <span className="request-document-type-option__icon">
-                    <GraduationCap size={18} aria-hidden="true" />
-                  </span>
-                  <span className="request-document-type-option__copy">
-                    <strong>Certificate of Grades</strong>
-                    <small>COG · Official grades for the selected period</small>
-                  </span>
-                  {documentType === "COG" && (
-                    <CheckCircle2
-                      size={17}
-                      className="request-document-type-option__check"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              </div>
+                  {documentTypes.map((item) => {
+                    const selected = documentType === item.transaction_code;
+                    const Icon =
+                      item.transaction_code === "COR"
+                        ? ClipboardList
+                        : item.transaction_code === "COG"
+                          ? GraduationCap
+                          : FileText;
+                    return (
+                      <button
+                        key={item.transaction_type_id}
+                        type="button"
+                        aria-pressed={selected}
+                        className={`request-document-type-option ${selected ? "request-document-type-option--selected" : ""}`}
+                        disabled={submitting}
+                        onClick={() => {
+                          if (documentType !== item.transaction_code)
+                            setSelectedEnrollmentId(null);
+                          setDocumentType(item.transaction_code);
+                          setErrorMessage("");
+                        }}
+                      >
+                        <span className="request-document-type-option__icon">
+                          <Icon size={18} aria-hidden="true" />
+                        </span>
+                        <span className="request-document-type-option__copy">
+                          <strong>
+                            {getDocumentName(item.transaction_code)}
+                          </strong>
+                          <small>
+                            {isAutomatic(item)
+                              ? "Automatic Assessment"
+                              : "Manual Assessment"}
+                          </small>
+                        </span>
+                        {selected && (
+                          <CheckCircle2
+                            size={17}
+                            className="request-document-type-option__check"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             <label className="request-document-field">
               <span className="request-document-field__label">
-                Academic Period
+                Academic Period {requiresEnrollment ? "*" : "(Optional)"}
               </span>
               <select
                 value={selectedEnrollmentId ?? ""}
@@ -505,14 +700,14 @@ export default function RequestDocument() {
                 disabled={
                   submitting || loading || availableEnrollments.length === 0
                 }
-                required
+                required={requiresEnrollment}
               >
                 <option value="">
                   {loading
                     ? "Loading approved academic periods..."
-                    : availableEnrollments.length === 0
-                      ? "No approved academic periods available"
-                      : "Select academic year and semester"}
+                    : requiresEnrollment
+                      ? "Select academic year and semester"
+                      : "No specific academic period"}
                 </option>
                 {availableEnrollments.map((enrollment) => (
                   <option
@@ -524,8 +719,26 @@ export default function RequestDocument() {
                 ))}
               </select>
               <span className="request-document-field__hint">
-                The selected period will be locked to this request and used by
-                the Registrar when generating your COR or COG.
+                {requiresEnrollment
+                  ? "An approved academic period is required for this document."
+                  : "Select an academic period only if it applies to your request."}
+              </span>
+            </label>
+            <label className="request-document-field request-document-field--full">
+              <span className="request-document-field__label">
+                Last Attendance at PTC *
+              </span>
+              <input
+                type="text"
+                value={lastAttendance}
+                onChange={(event) => setLastAttendance(event.target.value)}
+                placeholder="A.Y. 2026-2027, First Semester"
+                maxLength={100}
+                disabled={submitting}
+                required
+              />
+              <span className="request-document-field__hint">
+                Enter the last academic year and semester you attended PTC.
               </span>
             </label>
             <label className="request-document-field">
@@ -560,6 +773,34 @@ export default function RequestDocument() {
                 {purpose.length}/255
               </span>
             </label>
+            {selectedDocumentType && (
+              <div className="request-document-assessment-preview">
+                <span>Assessment Method</span>
+                <strong>
+                  {isAutomaticAssessment
+                    ? "Automatic Assessment"
+                    : "Manual Assessment"}
+                </strong>
+                {isAutomaticAssessment ? (
+                  <>
+                    <div className="request-document-assessment-amount">
+                      {validAutomaticAmount
+                        ? formatMoney(configuredAmount)
+                        : "Amount unavailable"}
+                    </div>
+                    <p>
+                      Your final assessment amount will be confirmed by the
+                      system after submission.
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Finance will assess your document request before you can
+                    proceed to payment.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="request-document-form__actions">
               <button
                 type="submit"
@@ -567,8 +808,11 @@ export default function RequestDocument() {
                 disabled={
                   submitting ||
                   loading ||
-                  availableEnrollments.length === 0 ||
-                  !selectedEnrollmentId
+                  loadingDocumentTypes ||
+                  !selectedDocumentType ||
+                  !lastAttendance.trim() ||
+                  (requiresEnrollment && !selectedEnrollmentId) ||
+                  (isAutomaticAssessment && !validAutomaticAmount)
                 }
               >
                 {submitting ? (
@@ -598,7 +842,11 @@ export default function RequestDocument() {
               </span>
               <div>
                 <h2>Request Successfully Created</h2>
-                <p>Present the Finance ticket number to the Cashier.</p>
+                <p>
+                  {createdRequest.assessment?.can_proceed_to_payment
+                    ? "Your assessment is ready. Present your Finance ticket to the Cashier."
+                    : "Your request has been submitted. Wait for Finance to complete the assessment before payment."}
+                </p>
               </div>
             </div>
             <div className="request-document-info-grid">
@@ -618,7 +866,16 @@ export default function RequestDocument() {
               />
               <InfoBox
                 label="Payment Status"
-                value={createdRequest.ticket.payment_status}
+                value={
+                  createdRequest.assessment?.assessment_status ===
+                  "PENDING_ASSESSMENT"
+                    ? "Pending Assessment"
+                    : createdRequest.ticket.payment_status
+                }
+              />
+              <InfoBox
+                label="Assessed Amount"
+                value={formatMoney(createdRequest.assessment?.assessed_amount)}
               />
               <InfoBox
                 label="Registrar Status"
@@ -634,7 +891,7 @@ export default function RequestDocument() {
                 Request History
               </span>
               <h2>My Document Requests</h2>
-              <p>Track payment and Registrar processing here.</p>
+              <p>Track assessment, payment, and Registrar processing here.</p>
             </div>
           </header>
           {loading ? (
@@ -652,7 +909,7 @@ export default function RequestDocument() {
                 <FileText size={30} aria-hidden="true" />
               </span>
               <strong>No document requests yet.</strong>
-              <p>Submit your first COR or COG request above.</p>
+              <p>Select an available document to submit a request.</p>
             </div>
           ) : (
             <div className="request-document-history-list">
@@ -669,18 +926,16 @@ export default function RequestDocument() {
                         <FileText size={18} aria-hidden="true" />
                       </span>
                       <div>
-                        <h3>
-                          {request.document_type === "COR"
-                            ? "Certificate of Registration"
-                            : "Certificate of Grades"}
-                        </h3>
+                        <h3>{getDocumentName(request.document_type)}</h3>
                         <p>{request.request_number}</p>
                       </div>
                     </div>
                     <div className="request-document-statuses">
                       <StatusBadge
-                        label={request.payment_status}
-                        className={paymentStatusClass(request.payment_status)}
+                        label={getDocumentDisplayStatus(request)}
+                        className={paymentStatusClass(
+                          getDocumentDisplayStatus(request),
+                        )}
                       />
                       <StatusBadge
                         label={request.registrar_status}
@@ -735,18 +990,16 @@ export default function RequestDocument() {
                   </span>
                   <div>
                     <h2 id="request-document-modal-title">
-                      {selectedRequest.document_type === "COR"
-                        ? "Certificate of Registration"
-                        : "Certificate of Grades"}
+                      {getDocumentName(selectedRequest.document_type)}
                     </h2>
                     <p>Requested {formatDate(selectedRequest.requested_at)}</p>
                   </div>
                 </div>
                 <div className="request-document-modal__actions">
                   <StatusBadge
-                    label={selectedRequest.payment_status}
+                    label={getDocumentDisplayStatus(selectedRequest)}
                     className={paymentStatusClass(
-                      selectedRequest.payment_status,
+                      getDocumentDisplayStatus(selectedRequest),
                     )}
                   />
                   <StatusBadge
@@ -791,6 +1044,57 @@ export default function RequestDocument() {
                       value={String(selectedRequest.copies)}
                     />
                     <InfoBox
+                      label="Assessment Method"
+                      value={
+                        selectedRequest.assessment?.assessment_method ===
+                        "AUTOMATIC"
+                          ? "Automatic"
+                          : selectedRequest.assessment?.assessment_method ===
+                              "MANUAL"
+                            ? "Manual"
+                            : "Not assessed yet"
+                      }
+                    />
+                    <InfoBox
+                      label="Assessment Status"
+                      value={getDocumentDisplayStatus(selectedRequest)}
+                    />
+                    <InfoBox
+                      label="Last Attendance at PTC"
+                      value={
+                        selectedRequest.assessment?.last_attendance_at_ptc ||
+                        "—"
+                      }
+                    />
+                    <InfoBox
+                      label="Assessed Amount"
+                      value={formatMoney(
+                        selectedRequest.assessment?.assessed_amount,
+                      )}
+                    />
+                    <InfoBox
+                      label="Payment Eligibility"
+                      value={
+                        selectedRequest.payment_status === "Paid"
+                          ? "Payment completed"
+                          : selectedRequest.permissions
+                                ?.can_proceed_to_payment === true
+                            ? "Ready for payment"
+                            : "Payment unavailable"
+                      }
+                    />
+                    <InfoBox
+                      label="Assessment Slip"
+                      value={
+                        selectedAssessmentId !== null
+                          ? selectedRequest.permissions
+                              ?.can_print_assessment_slip === true
+                            ? "Available for viewing and printing"
+                            : "View only"
+                          : "Unavailable"
+                      }
+                    />
+                    <InfoBox
                       label="Amount Due"
                       value={formatMoney(selectedRequest.amount_due)}
                     />
@@ -820,7 +1124,7 @@ export default function RequestDocument() {
                   <div className="request-document-info-grid request-document-info-grid--modal">
                     <InfoBox
                       label="Payment Status"
-                      value={selectedRequest.payment_status}
+                      value={getDocumentDisplayStatus(selectedRequest)}
                     />
                     <InfoBox
                       label="Paid At"
@@ -847,11 +1151,33 @@ export default function RequestDocument() {
                   )}
                   <RequestProgress
                     paymentStatus={selectedRequest.payment_status}
+                    assessmentComplete={
+                      selectedRequest.permissions?.can_view_assessment_slip ===
+                      true
+                    }
                     registrarStatus={selectedRequest.registrar_status}
                   />
                 </section>
               </div>
               <div className="request-document-modal__footer">
+                {selectedAssessmentId !== null && (
+                  <button
+                    type="button"
+                    className="request-document-modal__done request-document-modal__view-slip"
+                    onClick={() => {
+                      setSelectedRequest(null);
+                      navigate(
+                        `/student/assessments/${selectedAssessmentId}/slip`,
+                        {
+                          state: { from: "document-request" },
+                        },
+                      );
+                    }}
+                  >
+                    <FileText size={16} aria-hidden="true" />
+                    View Assessment Slip
+                  </button>
+                )}
                 <button
                   type="button"
                   className="request-document-modal__done"
@@ -886,9 +1212,11 @@ function StatusBadge({
 }
 function RequestProgress({
   paymentStatus,
+  assessmentComplete,
   registrarStatus,
 }: {
   paymentStatus: string;
+  assessmentComplete: boolean;
   registrarStatus: string;
 }) {
   const paymentComplete = paymentStatus === "Paid";
@@ -904,6 +1232,11 @@ function RequestProgress({
       title: "Request Submitted",
       complete: true,
       icon: FileText,
+    },
+    {
+      title: "Assessment Completed",
+      complete: assessmentComplete,
+      icon: ClipboardList,
     },
     {
       title: "Payment Completed",

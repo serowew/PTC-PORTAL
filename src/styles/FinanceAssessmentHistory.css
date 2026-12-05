@@ -1,0 +1,270 @@
+/* Finance Assessment History — reuses the pending assessment design tokens. */
+.finance-assessment-history .fah-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.finance-assessment-history .fah-summary .fpa-stat:nth-child(4) {
+  border-left-color: #15803d;
+}
+.finance-assessment-history .fah-summary .fpa-stat:nth-child(4) svg {
+  color: #15803d;
+}
+.finance-assessment-history .fah-filters {
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 200px) minmax(
+      130px,
+      170px
+    );
+}
+.finance-assessment-history .fah-counts {
+  color: var(--fpa-muted);
+  font-size: calc(12px * var(--fpa-f));
+}
+.finance-assessment-history .fah-amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.finance-assessment-history .fah-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: calc(11px * var(--fpa-f));
+}
+.finance-assessment-history .fah-status--paid {
+  color: #166534;
+  background: #dcfce7;
+}
+.finance-assessment-history .fah-status--pending {
+  color: #854d0e;
+  background: #fef3c7;
+}
+.finance-assessment-history .fah-status--closed {
+  color: #475569;
+  background: #e2e8f0;
+}
+.finance-assessment-history .fah-status--review {
+  color: #991b1b;
+  background: #fee2e2;
+}
+.finance-assessment-history .fah-dialog {
+  width: min(760px, calc(100vw - 28px));
+  max-height: min(88dvh, 850px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  background: var(--fpa-surface);
+  color: var(--fpa-text);
+  border: 1px solid var(--fpa-border);
+  border-radius: 14px;
+  font-size: inherit;
+}
+.finance-assessment-history .fah-dialog::backdrop {
+  background: rgba(12, 25, 20, 0.52);
+  backdrop-filter: blur(3px);
+}
+.finance-assessment-history .fah-dialog-header,
+.finance-assessment-history .fah-dialog-footer {
+  padding: 16px 20px;
+  background: var(--fpa-surface);
+}
+.finance-assessment-history .fah-dialog-header {
+  border-bottom: 1px solid var(--fpa-border);
+}
+.finance-assessment-history .fah-dialog-header h2 {
+  margin: 0 0 4px;
+  color: inherit;
+  font-size: calc(20px * var(--fpa-f));
+}
+.finance-assessment-history .fah-dialog-header p {
+  color: var(--fpa-muted);
+}
+.finance-assessment-history .fah-dialog-body {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+}
+.finance-assessment-history .fah-dialog-body h3 {
+  margin: 6px 0 0;
+  font-size: calc(14px * var(--fpa-f));
+  color: inherit;
+}
+.finance-assessment-history .fah-dialog-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--fpa-border);
+}
+.finance-assessment-history .fah-detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .finance-assessment-history
+  .fah-status--paid {
+  background: #203e2c;
+  color: #a7efbe;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .finance-assessment-history
+  .fah-status--pending {
+  background: #44371e;
+  color: #f2cf85;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .finance-assessment-history
+  .fah-status--closed {
+  background: #36424a;
+  color: #e2e8f0;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .finance-assessment-history
+  .fah-status--review {
+  background: #502e32;
+  color: #fecaca;
+}
+@media (max-width: 950px) {
+  .finance-assessment-history .fah-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 750px) {
+  .finance-assessment-history .fah-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .finance-assessment-history .fah-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .finance-assessment-history .fah-dialog-body {
+    padding: 14px;
+  }
+}
+
+/* Finance assessment slip preview and isolated printing. */
+.finance-assessment-history .fah-slip-section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 14px;
+  border: 1px solid var(--fpa-border);
+  border-radius: 10px;
+  background: var(--fpa-panel, var(--fpa-surface));
+}
+.finance-assessment-history .fah-slip-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.finance-assessment-history .fah-slip-toolbar > div:first-child {
+  min-width: 0;
+}
+.finance-assessment-history .fah-slip-toolbar h3 {
+  margin: 0 0 4px;
+}
+.finance-assessment-history .fah-slip-toolbar p {
+  margin: 0;
+  color: var(--fpa-muted);
+  font-size: calc(12px * var(--fpa-f));
+}
+.finance-assessment-history .fah-slip-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.finance-assessment-history .fah-slip-actions .fpa-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.finance-assessment-history .fah-slip-actions .fpa-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.finance-assessment-history .fah-slip-paper {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--fpa-border);
+  border-radius: 8px;
+  background: var(--fpa-canvas, #eef2ef);
+}
+.finance-assessment-history .fah-slip-paper .sas-paper {
+  box-shadow: 0 3px 14px rgba(15, 23, 20, 0.12);
+}
+.finance-assessment-history .fah-slip-error {
+  margin: 0;
+  color: #991b1b;
+  font-size: calc(13px * var(--fpa-f));
+  overflow-wrap: anywhere;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .finance-assessment-history
+  .fah-slip-paper {
+  background: #192226;
+}
+.dashboard-wrapper[data-ptc-sidebar-theme="dark"]
+  .finance-assessment-history
+  .fah-slip-error {
+  color: #ffc5be;
+}
+.fah-print-root {
+  display: none;
+}
+@media (max-width: 560px) {
+  .finance-assessment-history .fah-slip-actions {
+    width: 100%;
+  }
+  .finance-assessment-history .fah-slip-actions .fpa-button {
+    flex: 1 1 100%;
+  }
+  .finance-assessment-history .fah-slip-paper {
+    padding: 7px;
+  }
+}
+@media print {
+  html:has(body > .fah-print-root),
+  body:has(> .fah-print-root) {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body:has(> .fah-print-root) > :not(.fah-print-root) {
+    display: none !important;
+  }
+  body > .fah-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body > .fah-print-root > .sas-paper {
+    display: block !important;
+    width: 100%;
+    max-width: 170mm;
+    margin: 0 auto;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
